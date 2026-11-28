@@ -5,7 +5,7 @@ on:
     branches: [main]
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: production-image-build
@@ -33,3 +33,32 @@ jobs:
           VITE_AUTH_BACKEND_URL: ${{ vars.VITE_AUTH_BACKEND_URL }}
           MANIFEST_BOOTSTRAP: ${{ vars.MANIFEST_BOOTSTRAP }}
         run: python3 scripts/publish_images.py
+      - name: Create immutable deployment reference
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "Invalid commit SHA" >&2; exit 1; }
+          tag="deploy-${GITHUB_SHA}"
+          endpoint="repos/${GITHUB_REPOSITORY}/git/ref/tags/${tag}"
+          errors="$(mktemp)"
+          trap 'rm -f "$errors"' EXIT
+
+          if ref="$(gh api "$endpoint" 2>"$errors")"; then
+            :
+          elif grep -Eq '\(HTTP 404\)[[:space:]]*$' "$errors"; then
+            ref="$(gh api --method POST "repos/${GITHUB_REPOSITORY}/git/refs" \
+              -f ref="refs/tags/${tag}" -f sha="$GITHUB_SHA")"
+          else
+            echo "Unable to inspect deployment reference:" >&2
+            cat "$errors" >&2
+            exit 1
+          fi
+
+          if ! jq -e --arg sha "$GITHUB_SHA" \
+            '.object.type == "commit" and .object.sha == $sha' <<<"$ref" >/dev/null; then
+            echo "Deployment reference does not point directly to the expected commit" >&2
+            exit 1
+          fi
+          echo "Verified deployment reference: refs/tags/${tag}"
