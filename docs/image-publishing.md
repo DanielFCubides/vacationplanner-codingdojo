@@ -6,6 +6,13 @@ targets independently and publishes a build mapping as an OCI artifact in
 There is no test workflow yet. The previous automatic deployment job is removed;
 publishing does not deploy the stack.
 
+After publishing the manifest, CI creates a lightweight Git tag named
+`deploy-<full-sha>` pointing directly to the same commit. Portainer requires a
+Git reference rather than a raw SHA. Protect `deploy-*` tags against modification
+and deletion with a GitHub ruleset, while allowing the GitHub Actions identity
+to create them. CI requires `contents: write`. The tag creation step verifies an
+existing tag points directly to the expected commit and never moves it.
+
 ## GitHub production environment
 
 Configure `DOCKER_HUB_REGISTRY_SEBAS` (Docker Hub namespace) and the public
