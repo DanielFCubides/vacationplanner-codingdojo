@@ -34,6 +34,7 @@ const TripTravelerForm = ({traveler, saving, error, onSave, onCancel}: Props) =>
                 <label>
                     <span className={labelClass}>Name</span>
                     <input className={inputClass} value={name} placeholder="e.g. John Doe"
+                           pattern=".*\S.*" title="A name that isn't only spaces"
                            onChange={(e) => setName(e.target.value)} required/>
                 </label>
                 <label>
