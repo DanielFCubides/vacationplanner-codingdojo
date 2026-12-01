@@ -9,9 +9,8 @@ import pytest
 from main import app
 from src.shared.infrastructure.auth.dependencies import get_current_user
 from src.trips.domain.entities.traveler import Traveler
-from src.trips.domain.value_objects.access import Caller
 from src.trips.infrastructure.persistence.in_memory_trip_repository import InMemoryTripRepository
-from src.trips.presentation.api.dependencies import get_caller, get_trip_repository
+from src.trips.presentation.api.dependencies import get_trip_repository
 from src.trips.presentation.api.routes import router
 
 from .conftest import (
@@ -420,16 +419,25 @@ class TestWholeTripUpdate:
 EDITOR, VIEWER, STRANGER = "user-2", "user-3", "user-4"
 
 
+def log_in_with(ui, **claims):
+    """Fake the token's claims for whichever user is active; None drops a claim."""
+    def token() -> dict:
+        base = {"sub": ui.user, "email": f"{ui.user}@example.com"}
+        return {k: v for k, v in (base | claims).items() if v is not None}
+
+    app.dependency_overrides[get_current_user] = token
+
+
 @pytest.fixture
 def verified(ui):
-    """Every login's email is verified, as it will be once sharing is on."""
-    def caller() -> Caller:
-        email = f"{ui.user}@example.com"
-        return Caller(
-            user_id=ui.user, name=f"Name of {ui.user}", email=email, verified_email=email
-        )
+    """Every login has a name and an email the token marks as verified."""
+    def token() -> dict:
+        return {
+            "sub": ui.user, "name": f"Name of {ui.user}",
+            "email": f"{ui.user}@example.com", "email_verified": True,
+        }
 
-    app.dependency_overrides[get_caller] = caller
+    app.dependency_overrides[get_current_user] = token
 
 
 def team_trip(ui) -> dict:
@@ -656,9 +664,7 @@ class TestWhoCountsAsAnEditor:
 
     def test_an_unverified_email_grants_nothing(self, ui, repo):
         trip = self.shared_with(ui, repo, ("user-2@example.com", "editor"))
-        app.dependency_overrides[get_caller] = lambda: Caller(
-            user_id=EDITOR, email="user-2@example.com"
-        )
+        log_in_with(ui, email_verified=False)
 
         assert add_a_flight(ui, trip).status_code == 404
 
@@ -717,14 +723,32 @@ ALL_TRIP_ACTIONS = [action for action, _ in EDIT_ACTIONS] + [
 
 @pytest.mark.parametrize("action", ALL_TRIP_ACTIONS)
 @pytest.mark.parametrize("login", [EDITOR, VIEWER])
-def test_sharing_is_not_on_yet(ui, action, login):
-    """The real get_caller passes no verified email, even if the token has one."""
+def test_an_unverified_email_opens_no_route(ui, action, login):
     trip = team_trip(ui)
-    app.dependency_overrides[get_current_user] = lambda: {
-        "sub": login, "email": f"{login}@example.com", "email_verified": True,
-    }
+    ui.as_user(login)
+    log_in_with(ui, email_verified=False)
 
     assert action(ui, trip).status_code == 404
+
+
+@pytest.mark.parametrize("flag", [None, False, "true", "false", 1])
+def test_only_a_true_verified_flag_shares_a_trip(ui, flag):
+    """A missing or oddly typed flag must not count as verified."""
+    trip = team_trip(ui)
+    ui.as_user(VIEWER)
+    log_in_with(ui, email_verified=flag)
+
+    assert open_the_trip(ui, trip).status_code == 404
+    assert listed(ui) == []
+
+
+def test_a_verified_flag_without_an_email_shares_nothing(ui):
+    trip = team_trip(ui)
+    ui.as_user(VIEWER)
+    log_in_with(ui, email=None, email_verified=True)
+
+    assert open_the_trip(ui, trip).status_code == 404
+    assert listed(ui) == []
 
 
 def test_every_route_on_a_trip_has_role_tests(ui, verified):
@@ -872,15 +896,11 @@ class TestOwnerDetailsOnOlderTrips:
 
     def test_a_login_without_a_name_keeps_the_known_one(self, ui, verified):
         trip = team_trip(ui)
-        app.dependency_overrides[get_caller] = lambda: Caller(
-            user_id="user-1", email="new@example.com"
-        )
+        log_in_with(ui, email="new@example.com")
 
         ui.get(TRIPS)
 
-        app.dependency_overrides[get_caller] = lambda: Caller(
-            user_id=VIEWER, verified_email=f"{VIEWER}@example.com"
-        )
+        log_in_with(ui, email_verified=True)
         assert self.shared_owner(ui, trip) == {
             "name": "Name of user-1", "email": "new@example.com",
         }

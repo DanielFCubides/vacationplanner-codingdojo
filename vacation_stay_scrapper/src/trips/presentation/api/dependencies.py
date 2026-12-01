@@ -34,13 +34,15 @@ def get_caller(
     """
     Describe the authenticated user to the use cases.
 
-    verified_email is left unset until sharing is turned on, so only a Trip's
-    owner has access to it.
+    verified_email is what opens shared Trips, so it is set only when the token
+    says exactly that the email is verified.
     """
+    email = current_user.get("email")
     return Caller(
         user_id=current_user["sub"],
         name=current_user.get("name") or current_user.get("preferred_username"),
-        email=current_user.get("email"),
+        email=email,
+        verified_email=email if current_user.get("email_verified") is True else None,
     )
 
 
