@@ -4,9 +4,10 @@ Remove Traveler Use Case
 Removes a single Traveler from an owner's trip, leaving the rest of the trip
 untouched.
 """
+from ..load_trip import load_trip
 from ...domain.entities.trip import Trip
 from ...domain.repositories.trip_repository import ITripRepository
-from ....shared.domain.exceptions import EntityNotFound
+from ...domain.value_objects.access import Caller, TripPermission
 
 
 class RemoveTravelerUseCase:
@@ -15,17 +16,18 @@ class RemoveTravelerUseCase:
     def __init__(self, repository: ITripRepository):
         self._repository = repository
 
-    async def execute(self, trip_id: str, traveler_id: str, owner_id: str) -> Trip:
+    async def execute(self, trip_id: str, traveler_id: str, caller: Caller) -> Trip:
         """
-        Remove a Traveler from a trip owned by the authenticated user.
+        Remove a Traveler from a trip. Only the Trip owner may do so.
 
         Raises:
-            EntityNotFound: trip missing or not owned by the user
+            EntityNotFound: trip missing or the caller has no role on it
+            PermissionDenied: the caller is not the Trip owner
             ChildNotFound: Traveler not present on the trip
         """
-        trip = await self._repository.find_by_owner(int(trip_id), owner_id)
-        if trip is None:
-            raise EntityNotFound(entity_type="Trip", entity_id=trip_id)
+        trip = await load_trip(
+            self._repository, trip_id, caller, TripPermission.MANAGE
+        )
 
         trip.remove_traveler(traveler_id)
 

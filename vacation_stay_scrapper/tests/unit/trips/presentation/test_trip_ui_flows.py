@@ -9,6 +9,8 @@ import pytest
 from main import app
 from src.shared.infrastructure.auth.dependencies import get_current_user
 from src.trips.domain.entities.traveler import Traveler
+from src.trips.domain.value_objects.access import Caller
+from src.trips.presentation.api.dependencies import get_caller
 
 from .conftest import (
     accommodation_form_body,
@@ -410,6 +412,67 @@ class TestWholeTripUpdate:
         saved = ui.get(f"{TRIPS}/{trip['id']}").json()
         assert saved["name"] == "Renamed"
         assert saved["travelers"] == trip["travelers"]
+
+
+# user-1 owns the Trip; these logins are on its Team (or not).
+EDITOR, VIEWER, STRANGER = "user-2", "user-3", "user-4"
+
+
+@pytest.fixture
+def verified(ui):
+    """Every login's email is verified, as it will be once sharing is on."""
+    def caller() -> Caller:
+        email = f"{ui.user}@example.com"
+        return Caller(user_id=ui.user, email=email, verified_email=email)
+
+    app.dependency_overrides[get_caller] = caller
+
+
+def team_trip(ui) -> dict:
+    return create_trip(ui, travelers=[
+        wizard_traveler(name="Eddie", email=f"{EDITOR}@example.com", role="editor"),
+        wizard_traveler(name="Vera", email=f"{VIEWER}@example.com", role="viewer"),
+        wizard_traveler(name="Target", email="target@example.com"),
+    ])
+
+
+def remove_target(ui, trip: dict):
+    target = trip["travelers"][-1]["id"]
+    return ui.delete(f"{TRIPS}/{trip['id']}/travelers/{target}")
+
+
+class TestRemovingATravelerByRole:
+
+    @pytest.mark.parametrize("login, expected", [
+        ("user-1", 200), (EDITOR, 403), (VIEWER, 403), (STRANGER, 404),
+    ])
+    def test_only_the_trip_owner_may(self, ui, verified, login, expected):
+        trip = team_trip(ui)
+        ui.as_user(login)
+
+        response = remove_target(ui, trip)
+
+        assert response.status_code == expected, response.text
+        ui.as_user("user-1")
+        assert len(travelers_of(ui, trip["id"])) == (2 if expected == 200 else 3)
+
+    def test_refusal_explains_itself_without_user_ids(self, ui, verified):
+        trip = team_trip(ui)
+        ui.as_user(EDITOR)
+
+        response = remove_target(ui, trip)
+
+        assert response.json() == {"message": "Only the Trip owner can do this"}
+
+    @pytest.mark.parametrize("login", [EDITOR, VIEWER])
+    def test_sharing_is_not_on_yet(self, ui, login):
+        """The real get_caller passes no verified email, even if the token has one."""
+        trip = team_trip(ui)
+        app.dependency_overrides[get_current_user] = lambda: {
+            "sub": login, "email": f"{login}@example.com", "email_verified": True,
+        }
+
+        assert remove_target(ui, trip).status_code == 404
 
 
 class TestTripPlansList:

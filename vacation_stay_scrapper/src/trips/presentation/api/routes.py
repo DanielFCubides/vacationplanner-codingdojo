@@ -47,6 +47,7 @@ from .dependencies import (
     get_add_traveler_use_case,
     get_update_traveler_use_case,
     get_remove_traveler_use_case,
+    get_caller,
     get_update_budget_use_case,
     get_update_flight_status_use_case,
     get_update_accommodation_status_use_case,
@@ -68,6 +69,7 @@ from ...application.use_cases.update_budget import UpdateBudgetUseCase
 from ...application.use_cases.update_accommodation_status import UpdateAccommodationStatusUseCase
 from ...application.use_cases.update_activity_status import UpdateActivityStatusUseCase
 from ...domain.value_objects.trip_status import TripStatus
+from ...domain.value_objects.access import Caller
 from ..mappers.trip_mapper import TripMapper
 
 # Create router
@@ -508,14 +510,12 @@ async def remove_traveler(
         trip_id: str,
         traveler_id: str,
         use_case: RemoveTravelerUseCase = Depends(get_remove_traveler_use_case),
-        current_user: dict = Depends(get_current_user)
+        caller: Caller = Depends(get_caller)
 ) -> TripResponse:
     """
     Remove a Traveler from a trip. Owner only.
     """
-    result = await use_case.execute(
-        trip_id, traveler_id, owner_id=current_user["sub"]
-    )
+    result = await use_case.execute(trip_id, traveler_id, caller=caller)
     return TripMapper.to_response(result)
 
 
