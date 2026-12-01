@@ -47,22 +47,6 @@ class PostgresTripRepository(ITripRepository):
         model = result.scalar_one_or_none()
         return TripOrmMapper.to_domain(model) if model else None
 
-    async def find_by_owner(self, trip_id: int, owner_id: str) -> Optional[Trip]:
-        result = await self._session.execute(
-            select(TripOrm).where(
-                TripOrm.id_ == trip_id,
-                TripOrm.owner_id == owner_id,
-            )
-        )
-        model = result.scalar_one_or_none()
-        return TripOrmMapper.to_domain(model) if model else None
-
-    async def find_all_by_owner(self, owner_id: str) -> List[Trip]:
-        result = await self._session.execute(
-            select(TripOrm).where(TripOrm.owner_id == owner_id)
-        )
-        return [TripOrmMapper.to_domain(m) for m in result.scalars().all()]
-
     async def find_all_accessible(
         self, user_id: str, verified_email: Optional[str]
     ) -> List[Trip]:

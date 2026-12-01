@@ -58,34 +58,6 @@ class InMemoryTripRepository(ITripRepository):
         """
         return self._storage.get(trip_id)
     
-    async def find_by_owner(self, trip_id: int, owner_id: str) -> Optional[Trip]:
-        """
-        Find a trip by ID scoped to a specific owner.
-
-        Args:
-            trip_id: Trip identifier
-            owner_id: Owner user ID
-
-        Returns:
-            Trip if found and owned by the given user, None otherwise
-        """
-        trip = self._storage.get(trip_id)
-        if trip is None or trip.owner_id != owner_id:
-            return None
-        return trip
-
-    async def find_all_by_owner(self, owner_id: str) -> List[Trip]:
-        """
-        Get all trips belonging to a specific owner.
-
-        Args:
-            owner_id: Owner user ID
-
-        Returns:
-            List of trips owned by the user
-        """
-        return [trip for trip in self._storage.values() if trip.owner_id == owner_id]
-    
     async def find_all_accessible(
         self, user_id: str, verified_email: Optional[str]
     ) -> List[Trip]:
