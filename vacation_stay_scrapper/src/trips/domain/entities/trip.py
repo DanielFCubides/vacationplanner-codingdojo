@@ -82,6 +82,26 @@ class Trip:
         self._ensure_email_available(traveler.email, owner_email)
         self.travelers.append(traveler)
 
+    def replace_traveler(self, traveler: Traveler, owner_email: Optional[str] = None):
+        """
+        Replace the traveler with the same id, keeping its position.
+
+        The email rules apply only when the email changes, so travelers that
+        already share an email can still be edited.
+
+        Raises:
+            ChildNotFound: if no traveler with the same id exists on this trip
+            ValueError: the new email is the Trip owner's or already used
+        """
+        index = next(
+            (i for i, t in enumerate(self.travelers) if t.id == traveler.id), None
+        )
+        if index is None:
+            raise ChildNotFound("Traveler", traveler.id)
+        if traveler.email.casefold() != self.travelers[index].email.casefold():
+            self._ensure_email_available(traveler.email, owner_email)
+        self.travelers[index] = traveler
+
     def _ensure_email_available(self, email: str, owner_email: Optional[str]):
         wanted = email.casefold()
         if owner_email and wanted == owner_email.strip().casefold():
