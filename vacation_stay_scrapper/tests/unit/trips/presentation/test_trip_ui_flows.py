@@ -662,6 +662,20 @@ class TestWhoCountsAsAnEditor:
 
         assert add_a_flight(ui, trip).status_code == expected
 
+    def test_a_lookalike_address_is_a_different_address(self, ui, verified, repo):
+        # U+212A (Kelvin sign) lowercases to a plain "k".
+        trip = self.shared_with(ui, repo, ("kate@example.com", "editor"))
+        log_in_with(ui, email="\u212Aate@example.com", email_verified=True)
+
+        assert add_a_flight(ui, trip).status_code == 404
+        assert listed(ui) == []
+
+    def test_non_ascii_addresses_still_ignore_case(self, ui, verified, repo):
+        trip = self.shared_with(ui, repo, ("jos\u00e9@example.com", "editor"))
+        log_in_with(ui, email="JOS\u00c9@example.com", email_verified=True)
+
+        assert add_a_flight(ui, trip).status_code == 201
+
     def test_an_unverified_email_grants_nothing(self, ui, repo):
         trip = self.shared_with(ui, repo, ("user-2@example.com", "editor"))
         log_in_with(ui, email_verified=False)
