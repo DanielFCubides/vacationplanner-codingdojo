@@ -429,7 +429,9 @@ def verified(ui):
 
 
 def team_trip(ui) -> dict:
-    return create_trip(ui, travelers=[
+    """A Trip with one of each Trip child, shared with an Editor and a Viewer."""
+    return create_trip(ui, flights=[wizard_flight()], accommodations=[wizard_accommodation()],
+                       activities=[wizard_activity()], travelers=[
         wizard_traveler(name="Eddie", email=f"{EDITOR}@example.com", role="editor"),
         wizard_traveler(name="Vera", email=f"{VIEWER}@example.com", role="viewer"),
         wizard_traveler(name="Target", email="target@example.com"),
@@ -544,8 +546,8 @@ class TestDeletingATripByRole:
         assert ui.get(f"{TRIPS}/{trip['id']}").json() == trip
 
 
-def add_a_flight(ui, trip_id: str):
-    return ui.post(f"{TRIPS}/{trip_id}/flights", json=flight_form_body())
+def add_a_flight(ui, trip: dict):
+    return ui.post(f"{TRIPS}/{trip['id']}/flights", json=flight_form_body())
 
 
 # Every action an Editor may take, with the status it succeeds with.
@@ -566,7 +568,7 @@ class TestChangingThePlanByRole:
         trip = team_trip(ui)
         ui.as_user(login)
 
-        response = action(ui, trip["id"])
+        response = action(ui, trip)
 
         assert response.status_code == success, response.text
         assert trip_view(ui, trip["id"]) != trip
@@ -579,7 +581,7 @@ class TestChangingThePlanByRole:
         trip = team_trip(ui)
         ui.as_user(login)
 
-        response = action(ui, trip["id"])
+        response = action(ui, trip)
 
         assert response.status_code == expected, response.text
         if expected == 403:
@@ -589,7 +591,7 @@ class TestChangingThePlanByRole:
 
 class TestWhoCountsAsAnEditor:
 
-    def shared_with(self, ui, repo, *records) -> str:
+    def shared_with(self, ui, repo, *records) -> dict:
         """A Trip whose saved Travelers are (email, role), as old data may be."""
         trip = create_trip(ui)
         repo._storage[int(trip["id"])].travelers = [
@@ -597,7 +599,7 @@ class TestWhoCountsAsAnEditor:
             for n, (email, role) in enumerate(records)
         ]
         ui.as_user(EDITOR)
-        return trip["id"]
+        return trip
 
     @pytest.mark.parametrize("records, expected", [
         ([(" User-2@Example.COM ", "editor")], 201),
@@ -609,17 +611,17 @@ class TestWhoCountsAsAnEditor:
     def test_role_comes_from_the_matching_travelers(
         self, ui, verified, repo, records, expected
     ):
-        trip_id = self.shared_with(ui, repo, *records)
+        trip = self.shared_with(ui, repo, *records)
 
-        assert add_a_flight(ui, trip_id).status_code == expected
+        assert add_a_flight(ui, trip).status_code == expected
 
     def test_an_unverified_email_grants_nothing(self, ui, repo):
-        trip_id = self.shared_with(ui, repo, ("user-2@example.com", "editor"))
+        trip = self.shared_with(ui, repo, ("user-2@example.com", "editor"))
         app.dependency_overrides[get_caller] = lambda: Caller(
             user_id=EDITOR, email="user-2@example.com"
         )
 
-        assert add_a_flight(ui, trip_id).status_code == 404
+        assert add_a_flight(ui, trip).status_code == 404
 
     @pytest.mark.parametrize("change, expected", [
         ({"role": "viewer"}, 403),
@@ -633,7 +635,7 @@ class TestWhoCountsAsAnEditor:
         eddie = trip["travelers"][0]
         url = f"{TRIPS}/{trip['id']}/travelers/{eddie['id']}"
         ui.as_user(EDITOR)
-        assert add_a_flight(ui, trip["id"]).status_code == 201
+        assert add_a_flight(ui, trip).status_code == 201
 
         ui.as_user("user-1")
         body = {"name": "Eddie", "email": eddie["email"], "role": "editor"}
@@ -641,7 +643,7 @@ class TestWhoCountsAsAnEditor:
         assert response.status_code == 200, response.text
 
         ui.as_user(EDITOR)
-        assert add_a_flight(ui, trip["id"]).status_code == expected
+        assert add_a_flight(ui, trip).status_code == expected
 
 
 class TestTripPlansList:
