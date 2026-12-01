@@ -1,5 +1,16 @@
+// What the logged-in user may do with a Trip.
+export type TripAccess = 'owner' | 'editor' | 'viewer';
+
+// How the Trip owner is shown. Older Trips lack it until their owner signs in.
+export interface TripOwner {
+    name: string | null;
+    email: string | null;
+}
+
 export interface Trip {
     id: string;
+    access: TripAccess;
+    owner: TripOwner;
     name: string;
     destination: string;
     startDate: Date;
@@ -24,8 +35,9 @@ export interface Traveler {
     avatar: string;
 }
 
-// The label the Trip owner can give a Traveler; it grants no access.
-// ('owner' only appears on older saved Travelers.)
+// A Traveler's role decides what they may do with the Trip: a viewer reads it,
+// an editor also changes the plan. ('owner' only appears on older saved
+// Travelers, who get viewer access.)
 export type TravelerRole = 'editor' | 'viewer';
 
 // What the Trip owner enters for a Traveler; the server assigns id and initials.

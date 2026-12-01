@@ -81,6 +81,9 @@ class SimpleTripService implements ITripService {
         // Create full trip object with defaults
         const newTrip: Trip = {
             id: newId,
+            // Mock Trips belong to whoever is using them.
+            access: 'owner',
+            owner: {name: null, email: null},
             name: tripData.name || 'Untitled Trip',
             destination: tripData.destination || 'TBD',
             startDate: tripData.startDate || new Date(),
