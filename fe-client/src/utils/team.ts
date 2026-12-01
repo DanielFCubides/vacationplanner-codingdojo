@@ -1,8 +1,7 @@
-import type {Traveler} from "../Models.ts";
+import type {Trip} from "../Models.ts";
 
-// A Trip's Team is the Trip owner plus its Travelers. The owner isn't stored:
-// the row comes from the login, which works because only the owner can open
-// a Trip. Sharing Trips would move this to the trip service.
+// A Trip's Team is the Trip owner plus its Travelers. The owner isn't stored as
+// a Traveler: the trip service sends how to show them with each Trip.
 
 // The shape the backend accepts for a Traveler's email.
 export const EMAIL_PATTERN = "[^@\\s]+@[^@\\s]+\\.[^@\\s]+";
@@ -26,13 +25,20 @@ export const initialsFor = (name: string) => {
     return picked.map((word) => word[0]).join("").toUpperCase();
 };
 
-export const buildTeam = (travelers: Traveler[], user?: LoginUser | null) => {
-    const email = user?.email?.trim() ?? "";
-    const name = user?.name?.trim() || user?.preferred_username || user?.username || email || "You";
+type TeamTrip = Pick<Trip, "travelers" | "owner" | "access">;
+
+export const buildTeam = (trip: TeamTrip, user?: LoginUser | null) => {
+    const isOwner = trip.access === "owner";
+    // Only the owner's own login may stand in for details the Trip doesn't have.
+    const own = isOwner ? user : undefined;
+    const email = trip.owner?.email?.trim() || own?.email?.trim() || "";
+    const name = trip.owner?.name?.trim()
+        || own?.name?.trim() || own?.preferred_username || own?.username
+        || email || (isOwner ? "You" : "Trip owner");
     return {
         owner: {name, email, avatar: initialsFor(name)},
         // A saved Traveler with the owner's email is the owner, so it is hidden.
-        travelers: travelers
+        travelers: trip.travelers
             .filter((traveler) => !sameEmail(traveler.email, email))
             // Email and id break ties, so equal names don't swap after a save.
             .sort((a, b) => a.name.localeCompare(b.name)
@@ -41,5 +47,11 @@ export const buildTeam = (travelers: Traveler[], user?: LoginUser | null) => {
     };
 };
 
-export const teamSize = (travelers: Traveler[], user?: LoginUser | null) =>
-    1 + buildTeam(travelers, user).travelers.length;
+export const teamSize = (trip: TeamTrip, user?: LoginUser | null) =>
+    1 + buildTeam(trip, user).travelers.length;
+
+// How a shared Trip is marked; null on the user's own Trips.
+export const sharedLabel = (trip: Pick<Trip, "owner" | "access">) => {
+    if (trip.access === "owner") return null;
+    return trip.owner?.name ? `Shared by ${trip.owner.name}` : "Shared with you";
+};

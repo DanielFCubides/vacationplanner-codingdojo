@@ -3,7 +3,7 @@ import {useNavigate} from 'react-router-dom';
 import {tripService} from '../services/TripService';
 import {parseDate} from '../utils/formatDate';
 import {useAuth} from '../hooks/useAuth';
-import {teamSize} from '../utils/team.ts';
+import {sharedLabel, teamSize} from '../utils/team.ts';
 
 const TripPlansList = () => {
     const navigate = useNavigate();
@@ -117,9 +117,16 @@ const TripPlansList = () => {
                     >
                         {/* Header with Title and Status */}
                         <div className="flex justify-between items-start mb-3">
-                            <h3 className="text-lg font-semibold text-gray-900 group-hover:text-blue-600 transition-colors">
-                                {trip.name}
-                            </h3>
+                            <div className="min-w-0">
+                                <h3 className="text-lg font-semibold text-gray-900 group-hover:text-blue-600 transition-colors">
+                                    {trip.name}
+                                </h3>
+                                {sharedLabel(trip) && (
+                                    <span className="inline-block mt-1 px-2 py-0.5 rounded-full text-xs font-medium bg-purple-100 text-purple-800 break-words">
+                                        {sharedLabel(trip)}
+                                    </span>
+                                )}
+                            </div>
                             <span
                                 className={`px-3 py-1 rounded-full text-xs font-medium border ${getStatusColor(trip.status)} capitalize`}>
                                 {trip.status}
@@ -153,7 +160,7 @@ const TripPlansList = () => {
                             <div className="flex items-center gap-4 text-sm text-gray-600">
                                 <div className="flex items-center gap-1">
                                     <span>👥</span>
-                                    <span>{teamSize(trip.travelers, user)}</span>
+                                    <span>{teamSize(trip, user)}</span>
                                 </div>
                                 <div className="flex items-center gap-1">
                                     <span>✈️</span>
