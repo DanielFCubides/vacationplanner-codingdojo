@@ -33,9 +33,9 @@ def activity_body(**overrides) -> dict:
 
 @pytest.fixture
 def use_case():
-    async def execute(trip_id, activity, owner_id):
+    async def execute(trip_id, activity, caller):
         trip = Trip(
-            id=int(trip_id), owner_id=owner_id, name="Eurotrip",
+            id=int(trip_id), owner_id=caller.user_id, name="Eurotrip",
             destination="Paris", start_date=date(2026, 9, 19),
             end_date=date(2026, 9, 27), status=TripStatus.PLANNING,
         )
@@ -68,7 +68,7 @@ class TestAddActivityRoute:
         assert activities[0]["status"] == "pending"
         assert activities[0]["id"]
         _, kwargs = use_case.execute.call_args
-        assert kwargs["owner_id"] == "user-1"
+        assert kwargs["caller"].user_id == "user-1"
 
     def test_free_activity_is_accepted(self, client):
         response = client.post("/api/trips/1/activities", json=activity_body(cost=0))

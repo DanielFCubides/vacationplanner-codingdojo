@@ -1,13 +1,14 @@
 """
 Add Flight Use Case
 
-Adds a single flight to an owner's existing trip, leaving the rest of the
+Adds a single flight to an existing trip, leaving the rest of the
 trip (travelers, other flights, accommodations, activities) untouched.
 """
+from ..load_trip import load_trip
 from ...domain.entities.trip import Trip
 from ...domain.entities.flight import Flight
 from ...domain.repositories.trip_repository import ITripRepository
-from ....shared.domain.exceptions import EntityNotFound
+from ...domain.value_objects.access import Caller, TripPermission
 
 
 class AddFlightUseCase:
@@ -17,17 +18,18 @@ class AddFlightUseCase:
         self._repository = repository
 
     async def execute(
-        self, trip_id: str, flight: Flight, owner_id: str
+        self, trip_id: str, flight: Flight, caller: Caller
     ) -> Trip:
         """
-        Append a flight to a trip owned by the authenticated user.
+        Append a flight to a trip the caller may edit (owner or Editor).
 
         Raises:
-            EntityNotFound: trip missing or not owned by the user
+            EntityNotFound: trip missing or the caller has no role on it
+            PermissionDenied: the caller may only view the trip
         """
-        trip = await self._repository.find_by_owner(int(trip_id), owner_id)
-        if trip is None:
-            raise EntityNotFound(entity_type="Trip", entity_id=trip_id)
+        trip = await load_trip(
+            self._repository, trip_id, caller, TripPermission.EDIT
+        )
 
         trip.add_flight(flight)
 

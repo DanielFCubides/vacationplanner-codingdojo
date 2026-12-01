@@ -17,6 +17,9 @@ from src.trips.domain.entities.trip import Trip
 from src.trips.domain.value_objects.budget import BudgetCategory
 from src.trips.domain.value_objects.money import Money
 from src.trips.domain.value_objects.trip_status import TripStatus
+from src.trips.domain.value_objects.access import Caller
+
+OWNER = Caller(user_id="user-1")
 
 
 def make_trip() -> Trip:
@@ -47,43 +50,44 @@ class TestUpdateBudgetUseCase:
 
     def test_updates_budget_and_saves_trip(self):
         trip = make_trip()
-        repo = make_repo(find_by_owner=trip, save=trip)
+        repo = make_repo(find_by_id=trip, save=trip)
 
         result = asyncio.run(
-            UpdateBudgetUseCase(repo).execute("1", Money.from_float(2000), [FOOD], "user-1")
+            UpdateBudgetUseCase(repo).execute("1", Money.from_float(2000), [FOOD], OWNER)
         )
 
         assert result.budget.total.amount == Decimal("2000")
         assert [c.category for c in result.budget.categories] == ["Food"]
         repo.save.assert_called_once_with(trip)
 
-    def test_scopes_lookup_to_owner(self):
-        trip = make_trip()
-        repo = make_repo(find_by_owner=trip, save=trip)
-
-        asyncio.run(
-            UpdateBudgetUseCase(repo).execute("1", Money.from_float(100), [], "user-1")
-        )
-
-        repo.find_by_owner.assert_called_once_with(1, "user-1")
-
-    def test_raises_entity_not_found_when_trip_missing_or_not_owned(self):
-        repo = make_repo(find_by_owner=None)
+    def test_a_user_who_is_not_on_the_trip_is_refused(self):
+        repo = make_repo(find_by_id=make_trip())
 
         with pytest.raises(EntityNotFound):
             asyncio.run(
-                UpdateBudgetUseCase(repo).execute("999", Money.from_float(100), [], "user-1")
+                UpdateBudgetUseCase(repo).execute(
+                    "1", Money.from_float(100), [], Caller(user_id="user-9")
+                )
+            )
+        repo.save.assert_not_called()
+
+    def test_raises_entity_not_found_when_trip_missing_or_not_owned(self):
+        repo = make_repo(find_by_id=None)
+
+        with pytest.raises(EntityNotFound):
+            asyncio.run(
+                UpdateBudgetUseCase(repo).execute("999", Money.from_float(100), [], OWNER)
             )
         repo.save.assert_not_called()
 
     def test_does_not_save_when_budget_is_invalid(self):
         trip = make_trip()
-        repo = make_repo(find_by_owner=trip, save=trip)
+        repo = make_repo(find_by_id=trip, save=trip)
 
         with pytest.raises(ValueError):
             asyncio.run(
                 UpdateBudgetUseCase(repo).execute(
-                    "1", Money.from_float(100), [FOOD, FOOD], "user-1"
+                    "1", Money.from_float(100), [FOOD, FOOD], OWNER
                 )
             )
         repo.save.assert_not_called()

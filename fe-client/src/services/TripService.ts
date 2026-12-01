@@ -81,6 +81,9 @@ class SimpleTripService implements ITripService {
         // Create full trip object with defaults
         const newTrip: Trip = {
             id: newId,
+            // Mock Trips belong to whoever is using them.
+            access: 'owner',
+            owner: {name: null, email: null},
             name: tripData.name || 'Untitled Trip',
             destination: tripData.destination || 'TBD',
             startDate: tripData.startDate || new Date(),
@@ -368,7 +371,11 @@ class ApiTripService implements ITripService {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ status }),
         });
-        if (!response.ok) throw new Error('Failed to update trip status');
+        if (!response.ok) {
+            // e.g. 403 when the caller's role no longer allows changes
+            const body = await response.json().catch(() => null);
+            throw new Error(body?.message || 'Failed to update trip status');
+        }
         return response.json();
     }
 

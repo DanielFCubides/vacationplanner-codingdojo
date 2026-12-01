@@ -20,6 +20,9 @@ from src.trips.domain.entities.flight import Flight
 from src.trips.domain.value_objects.trip_status import TripStatus
 from src.trips.domain.value_objects.airport import Airport
 from src.trips.domain.value_objects.money import Money
+from src.trips.domain.value_objects.access import Caller
+
+OWNER = Caller(user_id="user-1")
 
 
 # ---------------------------------------------------------------------------
@@ -77,58 +80,57 @@ class TestUpdateFlightUseCase:
 
     def test_replaces_flight_and_preserves_id(self):
         trip = trip_with_flights()
-        repo = make_repo(find_by_owner=trip, save=trip)
+        repo = make_repo(find_by_id=trip, save=trip)
         merged = make_flight(flight_id="f1", airline="Ryanair")
 
         result = asyncio.run(
-            UpdateFlightUseCase(repo).execute("1", merged, "user-1")
+            UpdateFlightUseCase(repo).execute("1", merged, OWNER)
         )
 
         assert result.flights[0].id == "f1"
         assert result.flights[0].airline == "Ryanair"
         repo.save.assert_called_once_with(trip)
 
-    def test_scopes_lookup_to_owner(self):
-        trip = trip_with_flights()
-        repo = make_repo(find_by_owner=trip, save=trip)
+    def test_a_user_who_is_not_on_the_trip_is_refused(self):
+        repo = make_repo(find_by_id=trip_with_flights())
         merged = make_flight(flight_id="f1", airline="Ryanair")
 
-        asyncio.run(
-            UpdateFlightUseCase(repo).execute("1", merged, "user-1")
-        )
-
-        repo.find_by_owner.assert_called_once_with(1, "user-1")
+        with pytest.raises(EntityNotFound):
+            asyncio.run(
+                UpdateFlightUseCase(repo).execute("1", merged, Caller(user_id="user-9"))
+            )
+        repo.save.assert_not_called()
 
     def test_leaves_other_flights_untouched(self):
         trip = trip_with_flights()
-        repo = make_repo(find_by_owner=trip, save=trip)
+        repo = make_repo(find_by_id=trip, save=trip)
         merged = make_flight(flight_id="f1", airline="Ryanair")
 
         result = asyncio.run(
-            UpdateFlightUseCase(repo).execute("1", merged, "user-1")
+            UpdateFlightUseCase(repo).execute("1", merged, OWNER)
         )
 
         assert result.flights[1].id == "f2"
         assert result.flights[1].airline == "Vueling"
 
     def test_raises_entity_not_found_when_trip_missing_or_not_owned(self):
-        repo = make_repo(find_by_owner=None)
+        repo = make_repo(find_by_id=None)
         merged = make_flight(flight_id="f1", airline="Ryanair")
 
         with pytest.raises(EntityNotFound):
             asyncio.run(
-                UpdateFlightUseCase(repo).execute("999", merged, "user-1")
+                UpdateFlightUseCase(repo).execute("999", merged, OWNER)
             )
         repo.save.assert_not_called()
 
     def test_raises_child_not_found_for_unknown_flight(self):
         trip = trip_with_flights()
-        repo = make_repo(find_by_owner=trip, save=trip)
+        repo = make_repo(find_by_id=trip, save=trip)
         merged = make_flight(flight_id="nope", airline="Ryanair")
 
         with pytest.raises(ChildNotFound):
             asyncio.run(
-                UpdateFlightUseCase(repo).execute("1", merged, "user-1")
+                UpdateFlightUseCase(repo).execute("1", merged, OWNER)
             )
         repo.save.assert_not_called()
 
@@ -148,14 +150,14 @@ class TestUpdateFlightUseCase:
         db_flight.price = Money(Decimal("0.00"), "USD")
         db_flight.status = "confirmed"
         trip.add_flight(db_flight)
-        repo = make_repo(find_by_owner=trip, save=trip)
+        repo = make_repo(find_by_id=trip, save=trip)
 
         merged = make_flight(flight_id="f1")
         merged.price = Money(250.0, "USD")
         merged.status = "confirmed"
 
         result = asyncio.run(
-            UpdateFlightUseCase(repo).execute("1", merged, "user-1")
+            UpdateFlightUseCase(repo).execute("1", merged, OWNER)
         )
 
         assert result.budget.spent.amount == Decimal("250")

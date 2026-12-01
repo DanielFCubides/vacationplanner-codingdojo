@@ -9,6 +9,7 @@ from datetime import date
 from typing import List, Optional
 
 from ..value_objects.trip_status import TripStatus
+from ..value_objects.access import Caller, TripRole
 from ..value_objects.budget import Budget, BudgetCategory
 from ..value_objects.money import Money
 from ..services.child_status_transition import (
@@ -49,12 +50,25 @@ class Trip:
     # Budget (match frontend budget structure)
     budget: Optional[Budget] = None
     
+    # How the Trip owner is shown to Travelers. Unknown for trips saved before
+    # these were stored, until the owner lists their trips.
+    owner_name: Optional[str] = None
+    owner_email: Optional[str] = None
+
     # Metadata
     created_at: Optional[date] = None
     updated_at: Optional[date] = None
     
     def __post_init__(self):
-        """Validate trip data"""
+        self.validate()
+
+    def validate(self):
+        """
+        Check the rules every stored trip must meet to be loaded again.
+
+        Raises:
+            ValueError: a required field is blank or the dates are reversed
+        """
         if not self.owner_id or not self.owner_id.strip():
             raise ValueError("Trip owner_id cannot be empty")
         if not self.name or not self.name.strip():
@@ -69,6 +83,35 @@ class Trip:
         """Calculate trip duration in days"""
         return (self.end_date - self.start_date).days + 1
     
+    # Access
+
+    def role_of(self, caller: Caller) -> Optional[TripRole]:
+        """
+        The caller's role on this trip, or None if they have no access.
+
+        The Trip owner is matched by user id. Anyone else needs a verified
+        email that equals a traveler's, ignoring capitalization. Editor applies
+        only if every matching traveler is an editor, so conflicting records
+        and the old "owner" label give Viewer.
+        """
+        if caller.user_id == self.owner_id:
+            return TripRole.OWNER
+        verified = (caller.verified_email or "").strip()
+        if not verified:
+            return None
+        # lower(), not casefold(): casefold equates different addresses
+        # (ß and ss), which must never grant access. lower() still turns a few
+        # non-ASCII lookalikes into ASCII (the Kelvin sign into "k"), so an
+        # ASCII address only ever matches another ASCII address.
+        roles = {
+            t.role for t in self.travelers
+            if t.email.isascii() == verified.isascii()
+            and t.email.lower() == verified.lower()
+        }
+        if not roles:
+            return None
+        return TripRole.EDITOR if roles == {"editor"} else TripRole.VIEWER
+
     # Traveler management
     
     def add_traveler(self, traveler: Traveler, owner_email: Optional[str] = None):

@@ -11,6 +11,7 @@ import time
 
 from src.shared.infrastructure.logging.logger import setup_logger
 from src.shared.domain.exceptions import (
+    PermissionDenied,
     DomainException,
     EntityNotFound,
     ValidationError,
@@ -131,6 +132,17 @@ def setup_exception_handlers(app: FastAPI):
                 "message": "Service temporarily unavailable",
                 "details": str(exc)
             }
+        )
+
+    @app.exception_handler(PermissionDenied)
+    async def permission_denied_handler(
+        request: Request,
+        exc: PermissionDenied
+    ):
+        logger.warning(f"Permission denied: {exc}")
+        return JSONResponse(
+            status_code=status.HTTP_403_FORBIDDEN,
+            content={"message": str(exc)}
         )
 
     @app.exception_handler(UnauthorizedAccess)

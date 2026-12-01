@@ -1,7 +1,7 @@
 import {useState} from "react";
 import type {Trip, Traveler, TravelerInput} from "../Models.ts";
 import {useAuth} from "../hooks/useAuth.js";
-import {buildTeam} from "../utils/team.ts";
+import {buildTeam, sameEmail} from "../utils/team.ts";
 import TripTravelerForm from "./TripTravelerForm.tsx";
 
 interface Props {
@@ -39,7 +39,12 @@ const Badge = ({text}: { text: string }) => (
 
 const TravellersOverview = ({trip, onTravelerAdd, onTravelerUpdate, onTravelerRemove}: Props) => {
     const {user} = useAuth();
-    const {owner, travelers} = buildTeam(trip.travelers, user);
+    const {owner, travelers} = buildTeam(trip, user);
+    // Only the Trip owner changes the Team: it decides who can open the Trip.
+    const canManage = trip.access === "owner";
+    const isMe = (traveler: Traveler) => !canManage && sameEmail(traveler.email, user?.email);
+    const roleText = (role: Traveler["role"]) =>
+        role === "owner" ? "Owner (view only)" : role.charAt(0).toUpperCase() + role.slice(1);
     const [action, setAction] = useState<Action>(null);
     const [saving, setSaving] = useState(false);
     const [error, setError] = useState<string | null>(null);
@@ -88,7 +93,9 @@ const TravellersOverview = ({trip, onTravelerAdd, onTravelerUpdate, onTravelerRe
         const confirming = action?.type === "remove" && action.id === traveler.id;
         return (
             <div key={traveler.id} className={rowClass}>
-                <Person avatar={traveler.avatar} name={traveler.name} email={traveler.email}/>
+                <Person avatar={traveler.avatar}
+                        name={isMe(traveler) ? `${traveler.name} (you)` : traveler.name}
+                        email={traveler.email}/>
                 <div className="flex items-center gap-3">
                     {confirming ? (
                         <>
@@ -106,17 +113,21 @@ const TravellersOverview = ({trip, onTravelerAdd, onTravelerUpdate, onTravelerRe
                         </>
                     ) : (
                         <>
-                            <Badge text={traveler.role.charAt(0).toUpperCase() + traveler.role.slice(1)}/>
-                            <button type="button" disabled={saving}
-                                    className={`${linkClass} text-blue-600 hover:text-blue-800`}
-                                    onClick={() => open({type: "edit", id: traveler.id})}>
-                                Edit
-                            </button>
-                            <button type="button" disabled={saving}
-                                    className={`${linkClass} text-red-600 hover:text-red-800`}
-                                    onClick={() => open({type: "remove", id: traveler.id})}>
-                                Remove
-                            </button>
+                            <Badge text={roleText(traveler.role)}/>
+                            {canManage && (
+                                <>
+                                    <button type="button" disabled={saving}
+                                            className={`${linkClass} text-blue-600 hover:text-blue-800`}
+                                            onClick={() => open({type: "edit", id: traveler.id})}>
+                                        Edit
+                                    </button>
+                                    <button type="button" disabled={saving}
+                                            className={`${linkClass} text-red-600 hover:text-red-800`}
+                                            onClick={() => open({type: "remove", id: traveler.id})}>
+                                        Remove
+                                    </button>
+                                </>
+                            )}
                         </>
                     )}
                 </div>
@@ -130,12 +141,17 @@ const TravellersOverview = ({trip, onTravelerAdd, onTravelerUpdate, onTravelerRe
         <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
             <div className="flex justify-between items-center mb-4">
                 <h2 className="text-xl font-bold">Team</h2>
-                {!adding && travelers.length > 0 && addButton}
+                {canManage && !adding && travelers.length > 0 && addButton}
             </div>
+            {canManage && (
+                <p className="text-sm text-gray-600 mb-4">
+                    Everyone listed here can open this Trip when they sign in with that verified email.
+                </p>
+            )}
             <div className="space-y-3">
                 <div className={rowClass}>
                     <Person avatar={owner.avatar} name={owner.name} email={owner.email}/>
-                    <Badge text="Trip owner (you)"/>
+                    <Badge text={canManage ? "Trip owner (you)" : "Trip owner"}/>
                 </div>
                 {travelers.map(renderTraveler)}
                 {adding && (
@@ -149,7 +165,7 @@ const TravellersOverview = ({trip, onTravelerAdd, onTravelerUpdate, onTravelerRe
                         />
                     </div>
                 )}
-                {travelers.length === 0 && !adding && (
+                {canManage && travelers.length === 0 && !adding && (
                     <div className="text-center py-8 text-gray-500">
                         <p className="mb-3">No travelers added yet</p>
                         {addButton}

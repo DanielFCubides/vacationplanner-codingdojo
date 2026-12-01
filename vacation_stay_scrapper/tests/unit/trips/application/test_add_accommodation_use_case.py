@@ -18,6 +18,9 @@ from src.trips.domain.entities.accommodation import Accommodation
 from src.trips.domain.value_objects.trip_status import TripStatus
 from src.trips.domain.value_objects.budget import Budget
 from src.trips.domain.value_objects.money import Money
+from src.trips.domain.value_objects.access import Caller
+
+OWNER = Caller(user_id="user-1")
 
 
 def make_trip(**overrides) -> Trip:
@@ -62,33 +65,33 @@ class TestAddAccommodationUseCase:
 
     def test_appends_accommodation_and_saves_trip(self):
         trip = make_trip()
-        repo = make_repo(find_by_owner=trip, save=trip)
+        repo = make_repo(find_by_id=trip, save=trip)
 
         result = asyncio.run(
-            AddAccommodationUseCase(repo).execute("1", make_accommodation("new"), "user-1")
+            AddAccommodationUseCase(repo).execute("1", make_accommodation("new"), OWNER)
         )
 
         assert [a.id for a in result.accommodations] == ["new"]
         repo.save.assert_called_once_with(trip)
 
-    def test_scopes_lookup_to_owner(self):
+    def test_a_user_who_is_not_on_the_trip_is_refused(self):
         trip = make_trip()
-        repo = make_repo(find_by_owner=trip, save=trip)
+        repo = make_repo(find_by_id=trip)
 
-        asyncio.run(
-            AddAccommodationUseCase(repo).execute("1", make_accommodation("new"), "user-1")
-        )
-
-        repo.find_by_owner.assert_called_once_with(1, "user-1")
+        with pytest.raises(EntityNotFound):
+            asyncio.run(
+                AddAccommodationUseCase(repo).execute("1", make_accommodation("new"), Caller(user_id="user-9"))
+            )
+        repo.save.assert_not_called()
 
     def test_leaves_existing_accommodations_untouched(self):
         trip = make_trip()
         trip.add_accommodation(make_accommodation("a1", name="Hotel Arts"))
-        repo = make_repo(find_by_owner=trip, save=trip)
+        repo = make_repo(find_by_id=trip, save=trip)
 
         result = asyncio.run(
             AddAccommodationUseCase(repo).execute(
-                "1", make_accommodation("a2", name="Casa Camper"), "user-1"
+                "1", make_accommodation("a2", name="Casa Camper"), OWNER
             )
         )
 
@@ -100,22 +103,22 @@ class TestAddAccommodationUseCase:
         trip = make_trip(
             budget=Budget(total=Money(Decimal("1000"), "USD"), spent=Money(Decimal("0"), "USD"))
         )
-        repo = make_repo(find_by_owner=trip, save=trip)
+        repo = make_repo(find_by_id=trip, save=trip)
 
         result = asyncio.run(
             AddAccommodationUseCase(repo).execute(
-                "1", make_accommodation("new", status="confirmed"), "user-1"
+                "1", make_accommodation("new", status="confirmed"), OWNER
             )
         )
 
         assert result.budget.spent.amount == Decimal("340.0")
 
     def test_raises_entity_not_found_when_trip_missing_or_not_owned(self):
-        repo = make_repo(find_by_owner=None)
+        repo = make_repo(find_by_id=None)
 
         with pytest.raises(EntityNotFound):
             asyncio.run(
-                AddAccommodationUseCase(repo).execute("999", make_accommodation("new"), "user-1")
+                AddAccommodationUseCase(repo).execute("999", make_accommodation("new"), OWNER)
             )
         repo.save.assert_not_called()
 

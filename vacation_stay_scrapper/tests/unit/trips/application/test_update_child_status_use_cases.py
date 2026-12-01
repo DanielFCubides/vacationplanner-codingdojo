@@ -5,10 +5,9 @@ Each use case is tested with a mock repository. The trip returned by the
 repository is a real Trip aggregate so that the domain rules (transition
 validation, child existence) are genuinely exercised.
 
-Ownership decision (see plan §7): a trip that does not exist OR is not owned
-by the caller both surface as EntityNotFound (404), consistent with the other
-trip use cases (find_by_owner). The PRD's 403-for-non-owner is intentionally
-not implemented to preserve the anti-enumeration convention.
+Access: a trip that does not exist OR that the caller has no role on surfaces as
+EntityNotFound (404), so nobody learns which trips exist. A caller who may only
+view the trip gets PermissionDenied (403); the UI flow tests cover that.
 """
 import asyncio
 from datetime import date, datetime
@@ -35,6 +34,9 @@ from src.trips.domain.entities.activity import Activity
 from src.trips.domain.value_objects.trip_status import TripStatus
 from src.trips.domain.value_objects.airport import Airport
 from src.trips.domain.value_objects.money import Money
+from src.trips.domain.value_objects.access import Caller
+
+OWNER = Caller(user_id="user-1")
 
 
 # ---------------------------------------------------------------------------
@@ -129,51 +131,51 @@ class TestUpdateFlightStatusUseCase:
 
     def test_updates_status_and_persists(self):
         trip = trip_with_flight("pending")
-        repo = make_repo(find_by_owner=trip, save=trip)
+        repo = make_repo(find_by_id=trip, save=trip)
 
         result = asyncio.run(
-            UpdateFlightStatusUseCase(repo).execute("1", "f1", "confirmed", "user-1")
+            UpdateFlightStatusUseCase(repo).execute("1", "f1", "confirmed", OWNER)
         )
 
         assert result.flights[0].status == "confirmed"
         repo.save.assert_called_once_with(trip)
 
-    def test_scopes_lookup_to_owner(self):
+    def test_a_user_who_is_not_on_the_trip_is_refused(self):
         trip = trip_with_flight("pending")
-        repo = make_repo(find_by_owner=trip, save=trip)
-
-        asyncio.run(
-            UpdateFlightStatusUseCase(repo).execute("1", "f1", "confirmed", "user-1")
-        )
-
-        repo.find_by_owner.assert_called_once_with(1, "user-1")
-
-    def test_raises_entity_not_found_when_trip_missing_or_not_owned(self):
-        repo = make_repo(find_by_owner=None)
+        repo = make_repo(find_by_id=trip)
 
         with pytest.raises(EntityNotFound):
             asyncio.run(
-                UpdateFlightStatusUseCase(repo).execute("999", "f1", "confirmed", "user-1")
+                UpdateFlightStatusUseCase(repo).execute("1", "f1", "confirmed", Caller(user_id="user-9"))
+            )
+        repo.save.assert_not_called()
+
+    def test_raises_entity_not_found_when_trip_missing_or_not_owned(self):
+        repo = make_repo(find_by_id=None)
+
+        with pytest.raises(EntityNotFound):
+            asyncio.run(
+                UpdateFlightStatusUseCase(repo).execute("999", "f1", "confirmed", OWNER)
             )
         repo.save.assert_not_called()
 
     def test_raises_child_not_found_for_unknown_flight(self):
         trip = trip_with_flight("pending")
-        repo = make_repo(find_by_owner=trip, save=trip)
+        repo = make_repo(find_by_id=trip, save=trip)
 
         with pytest.raises(ChildNotFound):
             asyncio.run(
-                UpdateFlightStatusUseCase(repo).execute("1", "nope", "confirmed", "user-1")
+                UpdateFlightStatusUseCase(repo).execute("1", "nope", "confirmed", OWNER)
             )
         repo.save.assert_not_called()
 
     def test_raises_invalid_transition_and_does_not_persist(self):
         trip = trip_with_flight("confirmed")
-        repo = make_repo(find_by_owner=trip, save=trip)
+        repo = make_repo(find_by_id=trip, save=trip)
 
         with pytest.raises(InvalidStatusTransition):
             asyncio.run(
-                UpdateFlightStatusUseCase(repo).execute("1", "f1", "pending", "user-1")
+                UpdateFlightStatusUseCase(repo).execute("1", "f1", "pending", OWNER)
             )
         repo.save.assert_not_called()
 
@@ -182,41 +184,41 @@ class TestUpdateAccommodationStatusUseCase:
 
     def test_updates_status_and_persists(self):
         trip = trip_with_accommodation("pending")
-        repo = make_repo(find_by_owner=trip, save=trip)
+        repo = make_repo(find_by_id=trip, save=trip)
 
         result = asyncio.run(
-            UpdateAccommodationStatusUseCase(repo).execute("1", "a1", "confirmed", "user-1")
+            UpdateAccommodationStatusUseCase(repo).execute("1", "a1", "confirmed", OWNER)
         )
 
         assert result.accommodations[0].status == "confirmed"
         repo.save.assert_called_once_with(trip)
 
     def test_raises_entity_not_found_when_trip_missing_or_not_owned(self):
-        repo = make_repo(find_by_owner=None)
+        repo = make_repo(find_by_id=None)
 
         with pytest.raises(EntityNotFound):
             asyncio.run(
-                UpdateAccommodationStatusUseCase(repo).execute("999", "a1", "confirmed", "user-1")
+                UpdateAccommodationStatusUseCase(repo).execute("999", "a1", "confirmed", OWNER)
             )
         repo.save.assert_not_called()
 
     def test_raises_child_not_found_for_unknown_accommodation(self):
         trip = trip_with_accommodation("pending")
-        repo = make_repo(find_by_owner=trip, save=trip)
+        repo = make_repo(find_by_id=trip, save=trip)
 
         with pytest.raises(ChildNotFound):
             asyncio.run(
-                UpdateAccommodationStatusUseCase(repo).execute("1", "nope", "confirmed", "user-1")
+                UpdateAccommodationStatusUseCase(repo).execute("1", "nope", "confirmed", OWNER)
             )
         repo.save.assert_not_called()
 
     def test_raises_invalid_transition_and_does_not_persist(self):
         trip = trip_with_accommodation("confirmed")
-        repo = make_repo(find_by_owner=trip, save=trip)
+        repo = make_repo(find_by_id=trip, save=trip)
 
         with pytest.raises(InvalidStatusTransition):
             asyncio.run(
-                UpdateAccommodationStatusUseCase(repo).execute("1", "a1", "pending", "user-1")
+                UpdateAccommodationStatusUseCase(repo).execute("1", "a1", "pending", OWNER)
             )
         repo.save.assert_not_called()
 
@@ -225,40 +227,40 @@ class TestUpdateActivityStatusUseCase:
 
     def test_updates_status_and_persists(self):
         trip = trip_with_activity("pending")
-        repo = make_repo(find_by_owner=trip, save=trip)
+        repo = make_repo(find_by_id=trip, save=trip)
 
         result = asyncio.run(
-            UpdateActivityStatusUseCase(repo).execute("1", "act1", "booked", "user-1")
+            UpdateActivityStatusUseCase(repo).execute("1", "act1", "booked", OWNER)
         )
 
         assert result.activities[0].status == "booked"
         repo.save.assert_called_once_with(trip)
 
     def test_raises_entity_not_found_when_trip_missing_or_not_owned(self):
-        repo = make_repo(find_by_owner=None)
+        repo = make_repo(find_by_id=None)
 
         with pytest.raises(EntityNotFound):
             asyncio.run(
-                UpdateActivityStatusUseCase(repo).execute("999", "act1", "booked", "user-1")
+                UpdateActivityStatusUseCase(repo).execute("999", "act1", "booked", OWNER)
             )
         repo.save.assert_not_called()
 
     def test_raises_child_not_found_for_unknown_activity(self):
         trip = trip_with_activity("pending")
-        repo = make_repo(find_by_owner=trip, save=trip)
+        repo = make_repo(find_by_id=trip, save=trip)
 
         with pytest.raises(ChildNotFound):
             asyncio.run(
-                UpdateActivityStatusUseCase(repo).execute("1", "nope", "booked", "user-1")
+                UpdateActivityStatusUseCase(repo).execute("1", "nope", "booked", OWNER)
             )
         repo.save.assert_not_called()
 
     def test_raises_invalid_transition_and_does_not_persist(self):
         trip = trip_with_activity("booked")
-        repo = make_repo(find_by_owner=trip, save=trip)
+        repo = make_repo(find_by_id=trip, save=trip)
 
         with pytest.raises(InvalidStatusTransition):
             asyncio.run(
-                UpdateActivityStatusUseCase(repo).execute("1", "act1", "pending", "user-1")
+                UpdateActivityStatusUseCase(repo).execute("1", "act1", "pending", OWNER)
             )
         repo.save.assert_not_called()

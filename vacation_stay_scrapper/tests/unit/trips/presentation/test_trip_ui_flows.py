@@ -9,6 +9,9 @@ import pytest
 from main import app
 from src.shared.infrastructure.auth.dependencies import get_current_user
 from src.trips.domain.entities.traveler import Traveler
+from src.trips.infrastructure.persistence.in_memory_trip_repository import InMemoryTripRepository
+from src.trips.presentation.api.dependencies import get_trip_repository
+from src.trips.presentation.api.routes import router
 
 from .conftest import (
     accommodation_form_body,
@@ -382,6 +385,602 @@ class TestTeamTab:
         for key in ("flights", "accommodations", "activities", "budget"):
             assert after[key] == before[key]
         assert after["budget"]["spent"] == 850.5
+
+
+class TestWholeTripUpdate:
+
+    @pytest.mark.parametrize("travelers", [
+        [], [{"name": "Intruder", "email": "intruder@example.com", "role": "editor"}],
+    ])
+    def test_cannot_change_travelers(self, ui, travelers):
+        trip = create_trip(ui, travelers=[wizard_traveler()])
+        before = ui.get(f"{TRIPS}/{trip['id']}").json()
+
+        response = ui.put(
+            f"{TRIPS}/{trip['id']}", json={"name": "Renamed", "travelers": travelers}
+        )
+
+        assert response.status_code == 422
+        assert "Traveler routes" in response.text
+        assert ui.get(f"{TRIPS}/{trip['id']}").json() == before
+
+    def test_still_updates_the_trip_and_keeps_its_travelers(self, ui):
+        trip = create_trip(ui, travelers=[wizard_traveler()])
+
+        response = ui.put(f"{TRIPS}/{trip['id']}", json={"name": "Renamed"})
+
+        assert response.status_code == 200, response.text
+        saved = ui.get(f"{TRIPS}/{trip['id']}").json()
+        assert saved["name"] == "Renamed"
+        assert saved["travelers"] == trip["travelers"]
+
+
+# user-1 owns the Trip; these logins are on its Team (or not).
+EDITOR, VIEWER, STRANGER = "user-2", "user-3", "user-4"
+
+
+def log_in_with(ui, **claims):
+    """Fake the token's claims for whichever user is active; None drops a claim."""
+    def token() -> dict:
+        base = {"sub": ui.user, "email": f"{ui.user}@example.com"}
+        return {k: v for k, v in (base | claims).items() if v is not None}
+
+    app.dependency_overrides[get_current_user] = token
+
+
+@pytest.fixture
+def verified(ui):
+    """Every login has a name and an email the token marks as verified."""
+    def token() -> dict:
+        return {
+            "sub": ui.user, "name": f"Name of {ui.user}",
+            "email": f"{ui.user}@example.com", "email_verified": True,
+        }
+
+    app.dependency_overrides[get_current_user] = token
+
+
+def team_trip(ui) -> dict:
+    """A Trip with one of each Trip child, shared with an Editor and a Viewer."""
+    return create_trip(ui, flights=[wizard_flight()], accommodations=[wizard_accommodation()],
+                       activities=[wizard_activity()], travelers=[
+        wizard_traveler(name="Eddie", email=f"{EDITOR}@example.com", role="editor"),
+        wizard_traveler(name="Vera", email=f"{VIEWER}@example.com", role="viewer"),
+        wizard_traveler(name="Target", email="target@example.com"),
+    ])
+
+
+def remove_target(ui, trip: dict):
+    target = trip["travelers"][-1]["id"]
+    return ui.delete(f"{TRIPS}/{trip['id']}/travelers/{target}")
+
+
+class TestRemovingATravelerByRole:
+
+    @pytest.mark.parametrize("login, expected", [
+        ("user-1", 200), (EDITOR, 403), (VIEWER, 403), (STRANGER, 404),
+    ])
+    def test_only_the_trip_owner_may(self, ui, verified, login, expected):
+        trip = team_trip(ui)
+        ui.as_user(login)
+
+        response = remove_target(ui, trip)
+
+        assert response.status_code == expected, response.text
+        ui.as_user("user-1")
+        assert len(travelers_of(ui, trip["id"])) == (2 if expected == 200 else 3)
+
+    def test_refusal_explains_itself_without_user_ids(self, ui, verified):
+        trip = team_trip(ui)
+        ui.as_user(EDITOR)
+
+        response = remove_target(ui, trip)
+
+        assert response.json() == {"message": "Only the Trip owner can do this"}
+
+
+def add_someone(ui, trip: dict):
+    return ui.post(
+        f"{TRIPS}/{trip['id']}/travelers",
+        json=team_form_body(name="New", email="new@example.com"),
+    )
+
+
+def promote_the_viewer(ui, trip: dict):
+    vera = trip["travelers"][1]["id"]
+    return ui.put(
+        f"{TRIPS}/{trip['id']}/travelers/{vera}",
+        json=team_form_body(name="Vera", email=f"{VIEWER}@example.com", role="editor"),
+    )
+
+
+class TestAddingAndEditingTravelersByRole:
+
+    @pytest.mark.parametrize("action, success", [
+        (add_someone, 201), (promote_the_viewer, 200),
+    ])
+    def test_the_trip_owner_may(self, ui, verified, action, success):
+        trip = team_trip(ui)
+
+        response = action(ui, trip)
+
+        assert response.status_code == success, response.text
+        assert travelers_of(ui, trip["id"]) != trip["travelers"]
+
+    @pytest.mark.parametrize("action", [add_someone, promote_the_viewer])
+    @pytest.mark.parametrize("login, expected", [
+        (EDITOR, 403), (VIEWER, 403), (STRANGER, 404),
+    ])
+    def test_nobody_else_may_and_the_team_is_unchanged(
+        self, ui, verified, action, login, expected
+    ):
+        trip = team_trip(ui)
+        ui.as_user(login)
+
+        response = action(ui, trip)
+
+        assert response.status_code == expected, response.text
+        ui.as_user("user-1")
+        assert travelers_of(ui, trip["id"]) == trip["travelers"]
+
+
+class TestDeletingATripByRole:
+
+    def test_the_trip_owner_may(self, ui, verified):
+        trip = team_trip(ui)
+
+        response = ui.delete(f"{TRIPS}/{trip['id']}")
+
+        assert response.status_code == 200, response.text
+        assert ui.get(f"{TRIPS}/{trip['id']}").status_code == 404
+
+    @pytest.mark.parametrize("login, expected", [
+        (EDITOR, 403), (VIEWER, 403), (STRANGER, 404),
+    ])
+    def test_nobody_else_may_and_the_trip_survives(self, ui, verified, login, expected):
+        trip = team_trip(ui)
+        ui.as_user(login)
+
+        response = ui.delete(f"{TRIPS}/{trip['id']}")
+
+        assert response.status_code == expected, response.text
+        ui.as_user("user-1")
+        assert ui.get(f"{TRIPS}/{trip['id']}").json() == trip
+
+
+def add_a_flight(ui, trip: dict):
+    return ui.post(f"{TRIPS}/{trip['id']}/flights", json=flight_form_body())
+
+
+def add_a_stay(ui, trip: dict):
+    return ui.post(f"{TRIPS}/{trip['id']}/accommodations", json=accommodation_form_body())
+
+
+def add_an_activity(ui, trip: dict):
+    body = {"name": "Seine cruise", "date": "2026-09-22", "cost": 20,
+            "category": "Sightseeing", "description": ""}
+    return ui.post(f"{TRIPS}/{trip['id']}/activities", json=body)
+
+
+def confirm_a_flight(ui, trip: dict):
+    return set_status(ui, trip["id"], "flights", trip["flights"][0]["id"], "confirmed")
+
+
+def confirm_a_stay(ui, trip: dict):
+    stay = trip["accommodations"][0]["id"]
+    return set_status(ui, trip["id"], "accommodations", stay, "confirmed")
+
+
+def book_an_activity(ui, trip: dict):
+    activity = trip["activities"][0]["id"]
+    return set_status(ui, trip["id"], "activities", activity, "booked")
+
+
+def edit_the_budget(ui, trip: dict):
+    return put_budget(ui, trip["id"])
+
+
+def edit_a_flight(ui, trip: dict):
+    flight = trip["flights"][0]["id"]
+    return ui.put(
+        f"{TRIPS}/{trip['id']}/flights/{flight}", json=flight_form_body(airline="KLM")
+    )
+
+
+def rename_the_trip(ui, trip: dict):
+    return ui.put(f"{TRIPS}/{trip['id']}", json={"name": "Renamed"})
+
+
+def confirm_the_trip(ui, trip: dict):
+    return ui.patch(f"{TRIPS}/{trip['id']}/status", json={"status": "confirmed"})
+
+
+# Every action an Editor may take, with the status it succeeds with.
+EDIT_ACTIONS = [(add_a_flight, 201), (add_a_stay, 201), (add_an_activity, 201), (confirm_a_flight, 200), (confirm_a_stay, 200),
+                (book_an_activity, 200), (edit_the_budget, 200),
+                (edit_a_flight, 200), (rename_the_trip, 200), (confirm_the_trip, 200)]
+
+
+def trip_view(ui, trip_id: str) -> dict:
+    """The Trip as its owner sees it."""
+    ui.as_user("user-1")
+    return ui.get(f"{TRIPS}/{trip_id}").json()
+
+
+class TestChangingThePlanByRole:
+
+    @pytest.mark.parametrize("action, success", EDIT_ACTIONS)
+    @pytest.mark.parametrize("login", ["user-1", EDITOR])
+    def test_the_owner_and_editors_may(self, ui, verified, action, success, login):
+        trip = team_trip(ui)
+        ui.as_user(login)
+
+        response = action(ui, trip)
+
+        assert response.status_code == success, response.text
+        assert trip_view(ui, trip["id"]) != trip
+
+    @pytest.mark.parametrize("action, success", EDIT_ACTIONS)
+    @pytest.mark.parametrize("login, expected", [(VIEWER, 403), (STRANGER, 404)])
+    def test_others_may_not_and_nothing_changes(
+        self, ui, verified, action, success, login, expected
+    ):
+        trip = team_trip(ui)
+        ui.as_user(login)
+
+        response = action(ui, trip)
+
+        assert response.status_code == expected, response.text
+        if expected == 403:
+            assert response.json() == {"message": "You can only view this Trip"}
+        assert trip_view(ui, trip["id"]) == trip
+
+
+class TestWhoCountsAsAnEditor:
+
+    def shared_with(self, ui, repo, *records) -> dict:
+        """A Trip whose saved Travelers are (email, role), as old data may be."""
+        trip = create_trip(ui)
+        repo._storage[int(trip["id"])].travelers = [
+            Traveler(id=f"old-{n}", name="Sam", email=email, role=role)
+            for n, (email, role) in enumerate(records)
+        ]
+        ui.as_user(EDITOR)
+        return trip
+
+    @pytest.mark.parametrize("records, expected", [
+        ([(" User-2@Example.COM ", "editor")], 201),
+        ([("user-2@example.com", "editor"), ("USER-2@example.com", "editor")], 201),
+        ([("user-2@example.com", "editor"), ("USER-2@example.com", "viewer")], 403),
+        ([("user-2@example.com", "owner")], 403),
+        ([("user-2@example.org", "editor")], 404),
+    ])
+    def test_role_comes_from_the_matching_travelers(
+        self, ui, verified, repo, records, expected
+    ):
+        trip = self.shared_with(ui, repo, *records)
+
+        assert add_a_flight(ui, trip).status_code == expected
+
+    def test_a_lookalike_address_is_a_different_address(self, ui, verified, repo):
+        # U+212A (Kelvin sign) lowercases to a plain "k".
+        trip = self.shared_with(ui, repo, ("kate@example.com", "editor"))
+        log_in_with(ui, email="\u212Aate@example.com", email_verified=True)
+
+        assert add_a_flight(ui, trip).status_code == 404
+        assert listed(ui) == []
+
+    def test_non_ascii_addresses_still_ignore_case(self, ui, verified, repo):
+        trip = self.shared_with(ui, repo, ("jos\u00e9@example.com", "editor"))
+        log_in_with(ui, email="JOS\u00c9@example.com", email_verified=True)
+
+        assert add_a_flight(ui, trip).status_code == 201
+
+    def test_an_unverified_email_grants_nothing(self, ui, repo):
+        trip = self.shared_with(ui, repo, ("user-2@example.com", "editor"))
+        log_in_with(ui, email_verified=False)
+
+        assert add_a_flight(ui, trip).status_code == 404
+
+    @pytest.mark.parametrize("change, expected", [
+        ({"role": "viewer"}, 403),
+        ({"email": "someone.else@example.com"}, 404),
+        (None, 404),  # removed
+    ])
+    def test_a_team_change_applies_to_the_next_request(
+        self, ui, verified, change, expected
+    ):
+        trip = team_trip(ui)
+        eddie = trip["travelers"][0]
+        url = f"{TRIPS}/{trip['id']}/travelers/{eddie['id']}"
+        ui.as_user(EDITOR)
+        assert add_a_flight(ui, trip).status_code == 201
+
+        ui.as_user("user-1")
+        body = {"name": "Eddie", "email": eddie["email"], "role": "editor"}
+        response = ui.delete(url) if change is None else ui.put(url, json=body | change)
+        assert response.status_code == 200, response.text
+
+        ui.as_user(EDITOR)
+        assert add_a_flight(ui, trip).status_code == expected
+
+
+class TestOpeningATripByRole:
+
+    @pytest.mark.parametrize("login, expected", [
+        ("user-1", 200), (EDITOR, 200), (VIEWER, 200), (STRANGER, 404),
+    ])
+    def test_everyone_on_the_team_sees_the_whole_trip(self, ui, verified, login, expected):
+        trip = team_trip(ui)
+        ui.as_user(login)
+
+        response = ui.get(f"{TRIPS}/{trip['id']}")
+
+        assert response.status_code == expected, response.text
+        if expected == 200:
+            # The same Trip for everyone; only what they may do with it differs.
+            assert response.json() | {"access": "owner"} == trip
+
+
+def open_the_trip(ui, trip: dict):
+    return ui.get(f"{TRIPS}/{trip['id']}")
+
+
+def delete_the_trip(ui, trip: dict):
+    return ui.delete(f"{TRIPS}/{trip['id']}")
+
+
+ALL_TRIP_ACTIONS = [action for action, _ in EDIT_ACTIONS] + [
+    open_the_trip, delete_the_trip, add_someone, promote_the_viewer, remove_target,
+]
+
+
+@pytest.mark.parametrize("action", ALL_TRIP_ACTIONS)
+@pytest.mark.parametrize("login", [EDITOR, VIEWER])
+def test_an_unverified_email_opens_no_route(ui, action, login):
+    trip = team_trip(ui)
+    ui.as_user(login)
+    log_in_with(ui, email_verified=False)
+
+    assert action(ui, trip).status_code == 404
+
+
+@pytest.mark.parametrize("flag", [None, False, "true", "false", 1])
+def test_only_a_true_verified_flag_shares_a_trip(ui, flag):
+    """A missing or oddly typed flag must not count as verified."""
+    trip = team_trip(ui)
+    ui.as_user(VIEWER)
+    log_in_with(ui, email_verified=flag)
+
+    assert open_the_trip(ui, trip).status_code == 404
+    assert listed(ui) == []
+
+
+def test_a_verified_flag_without_an_email_shares_nothing(ui):
+    trip = team_trip(ui)
+    ui.as_user(VIEWER)
+    log_in_with(ui, email=None, email_verified=True)
+
+    assert open_the_trip(ui, trip).status_code == 404
+    assert listed(ui) == []
+
+
+class LockRecordingRepository(InMemoryTripRepository):
+    """Records whether each load asked to lock the Trip until the request ends."""
+
+    def __init__(self):
+        super().__init__()
+        self.locked_loads = []
+
+    async def find_by_id(self, trip_id, for_update=False):
+        self.locked_loads.append(for_update)
+        return await super().find_by_id(trip_id)
+
+
+# save() rewrites the whole Trip, so a change must hold the lock from its first
+# load; otherwise it can undo what another request saved in between, including
+# a Traveler's removal. (In-memory storage can't show the race itself.)
+@pytest.mark.parametrize("action", ALL_TRIP_ACTIONS)
+def test_every_change_locks_the_trip_before_reading_it(ui, verified, action):
+    repo = LockRecordingRepository()
+    app.dependency_overrides[get_trip_repository] = lambda: repo
+    trip = team_trip(ui)
+    repo.locked_loads.clear()
+
+    assert action(ui, trip).status_code < 300
+
+    changes = action is not open_the_trip
+    assert repo.locked_loads and set(repo.locked_loads) == {changes}
+
+
+def test_every_route_on_a_trip_has_role_tests(ui, verified):
+    """A new route under a Trip fails here until it joins ALL_TRIP_ACTIONS."""
+    exercised = set()
+    for action in ALL_TRIP_ACTIONS:
+        request = action(ui, team_trip(ui)).request
+        exercised |= {
+            (request.method, route.path) for route in router.routes
+            if request.method in route.methods and route.path_regex.match(request.url.path)
+        }
+
+    assert exercised == {
+        (method, route.path) for route in router.routes
+        for method in route.methods if "{trip_id}" in route.path
+    }
+
+
+OWNER_DETAILS = {"name": "Name of user-1", "email": "user-1@example.com"}
+
+
+def forget_owner_details(repo, trip: dict):
+    """Make the Trip look like one saved before owner details were stored."""
+    saved = repo._storage[int(trip["id"])]
+    saved.owner_name = saved.owner_email = None
+
+
+class TestWhoseTripItIs:
+
+    @pytest.mark.parametrize("login, access", [
+        ("user-1", "owner"), (EDITOR, "editor"), (VIEWER, "viewer"),
+    ])
+    def test_a_response_says_who_owns_it_and_what_you_may_do(
+        self, ui, verified, login, access
+    ):
+        trip = team_trip(ui)
+        ui.as_user(login)
+
+        seen = ui.get(f"{TRIPS}/{trip['id']}").json()
+
+        assert (seen["access"], seen["owner"]) == (access, OWNER_DETAILS)
+
+    def test_a_new_trip_already_names_its_owner(self, ui, verified):
+        trip = team_trip(ui)
+
+        assert (trip["access"], trip["owner"]) == ("owner", OWNER_DETAILS)
+
+    def test_an_editors_change_keeps_the_owner_details(self, ui, verified):
+        trip = team_trip(ui)
+        ui.as_user(EDITOR)
+
+        response = rename_the_trip(ui, trip)
+
+        assert response.json()["owner"] == OWNER_DETAILS
+        assert response.json()["access"] == "editor"
+        ui.as_user(VIEWER)
+        assert ui.get(f"{TRIPS}/{trip['id']}").json()["owner"] == OWNER_DETAILS
+
+    def test_an_older_trip_has_no_owner_details_for_travelers(self, ui, verified, repo):
+        trip = team_trip(ui)
+        forget_owner_details(repo, trip)
+        ui.as_user(VIEWER)
+
+        seen = ui.get(f"{TRIPS}/{trip['id']}").json()
+
+        assert seen["owner"] == {"name": None, "email": None}
+
+
+def listed(ui) -> list:
+    """(name, access) of every Trip in the caller's list."""
+    body = ui.get(TRIPS).json()
+    assert body["total"] == len(body["trips"])
+    return sorted((trip["name"], trip["access"]) for trip in body["trips"])
+
+
+class TooBroadRepository(InMemoryTripRepository):
+    """A list query with a bug: it returns every Trip there is."""
+
+    async def find_all_accessible(self, user_id, verified_email):
+        return list(self._storage.values())
+
+
+class TestSharedTripsInTheList:
+
+    @pytest.mark.parametrize("login, access", [(EDITOR, "editor"), (VIEWER, "viewer")])
+    def test_a_traveler_sees_shared_trips_beside_their_own(
+        self, ui, verified, login, access
+    ):
+        team_trip(ui)
+        ui.as_user(login)
+        create_trip(ui, name="My own")
+
+        assert listed(ui) == [("Eurotrip", access), ("My own", "owner")]
+
+    def test_the_email_matches_ignoring_case_and_spaces(self, ui, verified, repo):
+        trip = create_trip(ui)
+        repo._storage[int(trip["id"])].travelers = [
+            Traveler(id="t1", name="Sam", email=" User-2@Example.COM ", role="viewer")
+        ]
+        ui.as_user(EDITOR)
+
+        assert listed(ui) == [("Eurotrip", "viewer")]
+
+    def test_a_stranger_sees_nothing(self, ui, verified):
+        team_trip(ui)
+
+        assert listed(ui.as_user(STRANGER)) == []
+
+    def test_an_unverified_email_lists_only_your_own_trips(self, ui):
+        team_trip(ui)
+
+        assert listed(ui.as_user(EDITOR)) == []
+
+    def test_a_query_that_returns_too_much_still_exposes_nothing(self, ui, verified):
+        leaky = TooBroadRepository()
+        app.dependency_overrides[get_trip_repository] = lambda: leaky
+        team_trip(ui)
+
+        assert listed(ui.as_user(STRANGER)) == []
+        assert listed(ui.as_user(VIEWER)) == [("Eurotrip", "viewer")]
+
+
+class TestOwnerDetailsOnOlderTrips:
+
+    def shared_owner(self, ui, trip: dict) -> dict:
+        ui.as_user(VIEWER)
+        return ui.get(f"{TRIPS}/{trip['id']}").json()["owner"]
+
+    def test_they_appear_once_the_owner_lists_their_trips(self, ui, verified, repo):
+        trip = team_trip(ui)
+        forget_owner_details(repo, trip)
+        assert self.shared_owner(ui, trip) == {"name": None, "email": None}
+
+        ui.as_user("user-1").get(TRIPS)
+
+        assert self.shared_owner(ui, trip) == OWNER_DETAILS
+
+    def test_a_travelers_listing_does_not_claim_the_trip(self, ui, verified, repo):
+        trip = team_trip(ui)
+        forget_owner_details(repo, trip)
+
+        ui.as_user(EDITOR).get(TRIPS)
+
+        assert self.shared_owner(ui, trip) == {"name": None, "email": None}
+
+    def test_a_login_without_a_name_keeps_the_known_one(self, ui, verified):
+        trip = team_trip(ui)
+        log_in_with(ui, email="new@example.com")
+
+        ui.get(TRIPS)
+
+        log_in_with(ui, email_verified=True)
+        assert self.shared_owner(ui, trip) == {
+            "name": "Name of user-1", "email": "new@example.com",
+        }
+
+
+class TestWholeTripUpdateValidation:
+    """An invalid Trip saved here couldn't be loaded again, by anyone on the Team."""
+
+    @pytest.mark.parametrize("changes", [
+        {"endDate": "2000-01-01"},
+        {"destination": ""},
+        {"destination": "   "},
+        {"name": "   "},
+        {"name": "Renamed", "startDate": "2027-01-01"},
+        {"flights": [flight_form_body(
+            arrival={"airport": "CDG", "city": "Paris", "time": "2026-09-19T10:00:00.000Z"}
+        )]},
+    ])
+    def test_invalid_changes_are_rejected_and_nothing_changes(self, ui, verified, changes):
+        trip = team_trip(ui)
+        ui.as_user(EDITOR)
+
+        response = ui.put(f"{TRIPS}/{trip['id']}", json=changes)
+
+        assert response.status_code == 422, response.text
+        assert trip_view(ui, trip["id"]) == trip
+
+    def test_dates_can_move_together(self, ui, verified):
+        trip = team_trip(ui)
+        ui.as_user(EDITOR)
+
+        response = ui.put(
+            f"{TRIPS}/{trip['id']}",
+            json={"startDate": "2027-03-01", "endDate": "2027-03-05"},
+        )
+
+        assert response.status_code == 200, response.text
+        assert trip_view(ui, trip["id"])["endDate"] == "2027-03-05"
 
 
 class TestTripPlansList:

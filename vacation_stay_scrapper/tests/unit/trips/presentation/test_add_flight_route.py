@@ -36,9 +36,9 @@ def flight_body(**overrides) -> dict:
 
 @pytest.fixture
 def use_case():
-    async def execute(trip_id, flight, owner_id):
+    async def execute(trip_id, flight, caller):
         trip = Trip(
-            id=int(trip_id), owner_id=owner_id, name="Eurotrip",
+            id=int(trip_id), owner_id=caller.user_id, name="Eurotrip",
             destination="Paris", start_date=date(2026, 9, 19),
             end_date=date(2026, 9, 27), status=TripStatus.PLANNING,
         )
@@ -70,7 +70,7 @@ class TestAddFlightRoute:
         assert flights[0]["status"] == "pending"
         assert flights[0]["id"]
         _, kwargs = use_case.execute.call_args
-        assert kwargs["owner_id"] == "user-1"
+        assert kwargs["caller"].user_id == "user-1"
 
     def test_arrival_before_departure_returns_422(self, client):
         body = flight_body(
