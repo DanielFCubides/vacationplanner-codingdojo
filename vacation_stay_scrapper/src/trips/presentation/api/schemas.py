@@ -4,9 +4,9 @@ Trip API Schemas
 Pydantic models for FastAPI request/response validation.
 Matches frontend Models.ts interfaces exactly.
 """
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints
 from datetime import date, datetime
-from typing import List, Optional, Literal
+from typing import Annotated, List, Optional, Literal
 
 TripStatusType = Literal["planning", "confirmed", "in_progress", "completed", "cancelled"]
 
@@ -18,7 +18,11 @@ TripStatusType = Literal["planning", "confirmed", "in_progress", "completed", "c
 class TravelerCreateRequest(BaseModel):
     """Request schema for creating a traveler"""
     name: str = Field(..., min_length=1)
-    email: str = Field(..., pattern=r'^[^@]+@[^@]+\.[^@]+$', examples=["user@example.com"])
+    # Trimmed before the format check, which allows no spaces. Matches the
+    # frontend's EMAIL_PATTERN.
+    email: Annotated[str, StringConstraints(
+        strip_whitespace=True, pattern=r'^[^@\s]+@[^@\s]+\.[^@\s]+$'
+    )] = Field(..., examples=["user@example.com"])
     # A descriptive label that grants no access; "owner" cannot be assigned.
     role: Literal["editor", "viewer"] = "viewer"
     avatar: Optional[str] = None

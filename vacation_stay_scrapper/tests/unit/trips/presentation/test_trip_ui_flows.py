@@ -216,6 +216,17 @@ class TestTeamTab:
         assert response.status_code == 422
         assert travelers_of(ui, trip["id"]) == []
 
+    @pytest.mark.parametrize("email", ["a@b. ", " @x.com", "a b@x.com", "a@x .com"])
+    def test_emails_that_are_malformed_once_trimmed_are_rejected(self, ui, email):
+        trip = create_trip(ui)
+
+        response = ui.post(
+            f"{TRIPS}/{trip['id']}/travelers", json=team_form_body(email=email)
+        )
+
+        assert response.status_code == 422
+        assert travelers_of(ui, trip["id"]) == []
+
     def test_token_without_an_email_skips_the_owner_check(self, ui):
         trip = create_trip(ui)
         app.dependency_overrides[get_current_user] = lambda: {"sub": "user-1"}
