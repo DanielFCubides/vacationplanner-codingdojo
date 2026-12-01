@@ -467,16 +467,6 @@ class TestRemovingATravelerByRole:
 
         assert response.json() == {"message": "Only the Trip owner can do this"}
 
-    @pytest.mark.parametrize("login", [EDITOR, VIEWER])
-    def test_sharing_is_not_on_yet(self, ui, login):
-        """The real get_caller passes no verified email, even if the token has one."""
-        trip = team_trip(ui)
-        app.dependency_overrides[get_current_user] = lambda: {
-            "sub": login, "email": f"{login}@example.com", "email_verified": True,
-        }
-
-        assert remove_target(ui, trip).status_code == 404
-
 
 def add_someone(ui, trip: dict):
     return ui.post(
@@ -716,13 +706,27 @@ def delete_the_trip(ui, trip: dict):
     return ui.delete(f"{TRIPS}/{trip['id']}")
 
 
+ALL_TRIP_ACTIONS = [action for action, _ in EDIT_ACTIONS] + [
+    open_the_trip, delete_the_trip, add_someone, promote_the_viewer, remove_target,
+]
+
+
+@pytest.mark.parametrize("action", ALL_TRIP_ACTIONS)
+@pytest.mark.parametrize("login", [EDITOR, VIEWER])
+def test_sharing_is_not_on_yet(ui, action, login):
+    """The real get_caller passes no verified email, even if the token has one."""
+    trip = team_trip(ui)
+    app.dependency_overrides[get_current_user] = lambda: {
+        "sub": login, "email": f"{login}@example.com", "email_verified": True,
+    }
+
+    assert action(ui, trip).status_code == 404
+
+
 def test_every_route_on_a_trip_has_role_tests(ui, verified):
-    """A new route under a Trip fails here until it joins the role tests above."""
-    actions = [action for action, _ in EDIT_ACTIONS] + [
-        open_the_trip, delete_the_trip, add_someone, promote_the_viewer, remove_target,
-    ]
+    """A new route under a Trip fails here until it joins ALL_TRIP_ACTIONS."""
     exercised = set()
-    for action in actions:
+    for action in ALL_TRIP_ACTIONS:
         request = action(ui, team_trip(ui)).request
         exercised |= {
             (request.method, route.path) for route in router.routes
