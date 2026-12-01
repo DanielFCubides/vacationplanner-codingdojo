@@ -6,7 +6,9 @@ Dependency injection for trip-related components.
 from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from src.shared.infrastructure.auth.dependencies import get_current_user
 from src.shared.infrastructure.database.session import get_db_session
+from ...domain.value_objects.access import Caller
 from ...infrastructure.persistence.postgres_trip_repository import PostgresTripRepository
 from ...domain.repositories.trip_repository import ITripRepository
 from ...application.use_cases.create_trip import CreateTripUseCase
@@ -24,6 +26,22 @@ from ...application.use_cases.remove_traveler import RemoveTravelerUseCase
 from ...application.use_cases.update_budget import UpdateBudgetUseCase
 from ...application.use_cases.update_accommodation_status import UpdateAccommodationStatusUseCase
 from ...application.use_cases.update_activity_status import UpdateActivityStatusUseCase
+
+
+def get_caller(
+    current_user: dict = Depends(get_current_user)
+) -> Caller:
+    """
+    Describe the authenticated user to the use cases.
+
+    verified_email is left unset until sharing is turned on, so only a Trip's
+    owner has access to it.
+    """
+    return Caller(
+        user_id=current_user["sub"],
+        name=current_user.get("name") or current_user.get("preferred_username"),
+        email=current_user.get("email"),
+    )
 
 
 def get_trip_repository(
