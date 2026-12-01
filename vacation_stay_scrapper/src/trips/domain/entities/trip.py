@@ -72,8 +72,14 @@ class Trip:
     # Traveler management
     
     def add_traveler(self, traveler: Traveler):
-        """Add a traveler to the trip"""
-        if any(t.email == traveler.email for t in self.travelers):
+        """
+        Add a traveler to the trip.
+
+        Raises:
+            ValueError: the email is already used on this trip (ignoring case)
+        """
+        email = traveler.email.casefold()
+        if any(t.email.casefold() == email for t in self.travelers):
             raise ValueError(f"Traveler {traveler.email} already added")
         self.travelers.append(traveler)
     
