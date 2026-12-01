@@ -34,7 +34,10 @@ export const buildTeam = (travelers: Traveler[], user?: LoginUser | null) => {
         // A saved Traveler with the owner's email is the owner, so it is hidden.
         travelers: travelers
             .filter((traveler) => !sameEmail(traveler.email, email))
-            .sort((a, b) => a.name.localeCompare(b.name)),
+            // Email and id break ties, so equal names don't swap after a save.
+            .sort((a, b) => a.name.localeCompare(b.name)
+                || a.email.localeCompare(b.email)
+                || a.id.localeCompare(b.id)),
     };
 };
 
