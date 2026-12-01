@@ -31,7 +31,8 @@ from .schemas import (
     FlightUpdateRequest,
     AccommodationCreateRequest,
     ActivityCreateRequest,
-    BudgetUpdateRequest
+    BudgetUpdateRequest,
+    TravelerCreateRequest
 )
 from .dependencies import (
     get_create_trip_use_case,
@@ -43,6 +44,9 @@ from .dependencies import (
     get_update_flight_use_case,
     get_add_accommodation_use_case,
     get_add_activity_use_case,
+    get_add_traveler_use_case,
+    get_update_traveler_use_case,
+    get_remove_traveler_use_case,
     get_update_budget_use_case,
     get_update_flight_status_use_case,
     get_update_accommodation_status_use_case,
@@ -57,6 +61,9 @@ from ...application.use_cases.update_flight import UpdateFlightUseCase
 from ...application.use_cases.add_flight import AddFlightUseCase
 from ...application.use_cases.add_accommodation import AddAccommodationUseCase
 from ...application.use_cases.add_activity import AddActivityUseCase
+from ...application.use_cases.add_traveler import AddTravelerUseCase
+from ...application.use_cases.update_traveler import UpdateTravelerUseCase
+from ...application.use_cases.remove_traveler import RemoveTravelerUseCase
 from ...application.use_cases.update_budget import UpdateBudgetUseCase
 from ...application.use_cases.update_accommodation_status import UpdateAccommodationStatusUseCase
 from ...application.use_cases.update_activity_status import UpdateActivityStatusUseCase
@@ -96,7 +103,9 @@ async def create_trip(
     owner_id = current_user["sub"]
 
     try:
-        trip = TripMapper.from_create_request(request, owner_id=owner_id)
+        trip = TripMapper.from_create_request(
+            request, owner_id=owner_id, owner_email=current_user.get("email")
+        )
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
@@ -428,6 +437,86 @@ async def update_activity_status(
     owner_id = current_user["sub"]
     trip = await use_case.execute(trip_id, activity_id, request.status, owner_id=owner_id)
     return TripMapper.to_response(trip)
+
+
+@router.post(
+    "/{trip_id}/travelers",
+    response_model=TripResponse,
+    status_code=status.HTTP_201_CREATED,
+    summary="Add a Traveler to an existing trip"
+)
+async def add_traveler(
+        trip_id: str,
+        request: TravelerCreateRequest,
+        use_case: AddTravelerUseCase = Depends(get_add_traveler_use_case),
+        current_user: dict = Depends(get_current_user)
+) -> TripResponse:
+    """
+    Add a single Traveler to a trip. Only the trip owner may do so.
+    """
+    try:
+        result = await use_case.execute(
+            trip_id,
+            TripMapper._traveler_from_request(request),
+            owner_id=current_user["sub"],
+            owner_email=current_user.get("email"),
+        )
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(e)
+        )
+    return TripMapper.to_response(result)
+
+
+@router.put(
+    "/{trip_id}/travelers/{traveler_id}",
+    response_model=TripResponse,
+    summary="Update a single Traveler"
+)
+async def update_traveler(
+        trip_id: str,
+        traveler_id: str,
+        request: TravelerCreateRequest,
+        use_case: UpdateTravelerUseCase = Depends(get_update_traveler_use_case),
+        current_user: dict = Depends(get_current_user)
+) -> TripResponse:
+    """
+    Replace a Traveler's name, email and role, keeping its id. Owner only.
+    """
+    try:
+        result = await use_case.execute(
+            trip_id,
+            TripMapper._traveler_from_request(request, traveler_id=traveler_id),
+            owner_id=current_user["sub"],
+            owner_email=current_user.get("email"),
+        )
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(e)
+        )
+    return TripMapper.to_response(result)
+
+
+@router.delete(
+    "/{trip_id}/travelers/{traveler_id}",
+    response_model=TripResponse,
+    summary="Remove a Traveler"
+)
+async def remove_traveler(
+        trip_id: str,
+        traveler_id: str,
+        use_case: RemoveTravelerUseCase = Depends(get_remove_traveler_use_case),
+        current_user: dict = Depends(get_current_user)
+) -> TripResponse:
+    """
+    Remove a Traveler from a trip. Owner only.
+    """
+    result = await use_case.execute(
+        trip_id, traveler_id, owner_id=current_user["sub"]
+    )
+    return TripMapper.to_response(result)
 
 
 @router.delete(

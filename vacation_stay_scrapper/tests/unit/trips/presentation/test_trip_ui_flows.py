@@ -6,6 +6,10 @@ See conftest.py for the request bodies, which mirror what the UI sends.
 """
 import pytest
 
+from main import app
+from src.shared.infrastructure.auth.dependencies import get_current_user
+from src.trips.domain.entities.traveler import Traveler
+
 from .conftest import (
     accommodation_form_body,
     flight_form_body,
@@ -103,6 +107,281 @@ class TestNewTripWizard:
         response = ui.post(TRIPS, json=body)
 
         assert response.status_code == 422
+
+
+class TestWizardTravelers:
+
+    def test_details_are_trimmed_and_initials_come_from_the_name(self, ui):
+        traveler = wizard_traveler(
+            name="  maria del Carmen  ", email=" maria@example.com ", avatar="ZZ"
+        )
+
+        trip = create_trip(ui, travelers=[traveler])
+
+        saved = ui.get(f"{TRIPS}/{trip['id']}").json()["travelers"][0]
+        assert saved["name"] == "maria del Carmen"
+        assert saved["email"] == "maria@example.com"
+        assert saved["avatar"] == "MC"
+
+    def test_two_travelers_cannot_share_an_email_in_any_capitalization(self, ui):
+        travelers = [
+            wizard_traveler(email="ana@example.com"),
+            wizard_traveler(name="Ana Two", email=" ANA@Example.com "),
+        ]
+
+        response = ui.post(TRIPS, json=wizard_trip_body(travelers=travelers))
+
+        assert response.status_code == 422
+        assert "already" in response.json()["detail"]
+        assert ui.get(TRIPS).json()["total"] == 0
+
+    def test_trip_owners_email_cannot_be_a_traveler(self, ui):
+        travelers = [wizard_traveler(email=" User-1@Example.com ")]
+
+        response = ui.post(TRIPS, json=wizard_trip_body(travelers=travelers))
+
+        assert response.status_code == 422
+        assert "Trip owner" in response.json()["detail"]
+
+    def test_owner_cannot_be_chosen_as_a_role(self, ui):
+        travelers = [wizard_traveler(role="owner")]
+
+        response = ui.post(TRIPS, json=wizard_trip_body(travelers=travelers))
+
+        assert response.status_code == 422
+
+
+def team_form_body(**overrides) -> dict:
+    """TravelerInput as TripTravelerForm submits it (add and edit)."""
+    body = {"name": "Sam Lee", "email": "sam@example.com", "role": "viewer"}
+    body.update(overrides)
+    return body
+
+
+def travelers_of(ui, trip_id: str) -> list:
+    return ui.get(f"{TRIPS}/{trip_id}").json()["travelers"]
+
+
+def add_traveler(ui, trip_id: str, **overrides) -> dict:
+    response = ui.post(f"{TRIPS}/{trip_id}/travelers", json=team_form_body(**overrides))
+    assert response.status_code == 201, response.text
+    return response.json()["travelers"][-1]
+
+
+class TestTeamTab:
+
+    def test_added_traveler_is_saved_on_the_trip(self, ui):
+        trip = create_trip(ui)
+
+        response = ui.post(
+            f"{TRIPS}/{trip['id']}/travelers",
+            json={"name": " Sam Lee ", "email": "sam@example.com"},
+        )
+
+        assert response.status_code == 201, response.text
+        [saved] = travelers_of(ui, trip["id"])
+        assert saved["id"]
+        assert saved == {
+            "id": saved["id"], "name": "Sam Lee", "email": "sam@example.com",
+            "role": "viewer", "avatar": "SL",
+        }
+
+    @pytest.mark.parametrize("email, reason", [
+        (" SAM@Example.com ", "already added"),
+        ("User-1@example.com", "Trip owner"),
+    ])
+    def test_adding_a_taken_email_is_rejected(self, ui, email, reason):
+        trip = create_trip(ui)
+        add_traveler(ui, trip["id"])
+
+        response = ui.post(
+            f"{TRIPS}/{trip['id']}/travelers",
+            json=team_form_body(name="Other", email=email),
+        )
+
+        assert response.status_code == 422
+        assert reason in response.json()["detail"]
+        assert [t["name"] for t in travelers_of(ui, trip["id"])] == ["Sam Lee"]
+
+    @pytest.mark.parametrize("overrides", [
+        {"name": "   "}, {"email": "not-an-email"}, {"role": "owner"},
+    ])
+    def test_adding_invalid_details_is_rejected(self, ui, overrides):
+        trip = create_trip(ui)
+
+        response = ui.post(
+            f"{TRIPS}/{trip['id']}/travelers", json=team_form_body(**overrides)
+        )
+
+        assert response.status_code == 422
+        assert travelers_of(ui, trip["id"]) == []
+
+    @pytest.mark.parametrize("email", ["a@b. ", " @x.com", "a b@x.com", "a@x .com"])
+    def test_emails_that_are_malformed_once_trimmed_are_rejected(self, ui, email):
+        trip = create_trip(ui)
+
+        response = ui.post(
+            f"{TRIPS}/{trip['id']}/travelers", json=team_form_body(email=email)
+        )
+
+        assert response.status_code == 422
+        assert travelers_of(ui, trip["id"]) == []
+
+    def test_token_without_an_email_skips_the_owner_check(self, ui):
+        trip = create_trip(ui)
+        app.dependency_overrides[get_current_user] = lambda: {"sub": "user-1"}
+
+        add_traveler(ui, trip["id"], email="user-1@example.com")
+
+    def test_the_same_person_can_join_several_trips(self, ui):
+        first, second = create_trip(ui), create_trip(ui)
+
+        add_traveler(ui, first["id"])
+        add_traveler(ui, second["id"])
+
+    def test_edited_traveler_keeps_its_id_and_gets_new_initials(self, ui):
+        trip = create_trip(ui)
+        sam = add_traveler(ui, trip["id"])
+        ana = add_traveler(ui, trip["id"], name="Ana Gomez", email="ana@example.com")
+
+        response = ui.put(
+            f"{TRIPS}/{trip['id']}/travelers/{sam['id']}",
+            json=team_form_body(name="Maria Cruz", email="maria@example.com", role="editor"),
+        )
+
+        assert response.status_code == 200, response.text
+        saved = {t["id"]: t for t in travelers_of(ui, trip["id"])}
+        assert saved[sam["id"]] == {
+            "id": sam["id"], "name": "Maria Cruz", "email": "maria@example.com",
+            "role": "editor", "avatar": "MC",
+        }
+        assert saved[ana["id"]] == ana
+
+    def edit(self, ui, trip_id, traveler_id, **overrides):
+        return ui.put(
+            f"{TRIPS}/{trip_id}/travelers/{traveler_id}",
+            json=team_form_body(**overrides),
+        )
+
+    def test_only_the_capitalization_of_an_email_can_be_changed(self, ui):
+        trip = create_trip(ui)
+        sam = add_traveler(ui, trip["id"])
+
+        response = self.edit(ui, trip["id"], sam["id"], email="Sam@Example.com")
+
+        assert response.status_code == 200, response.text
+        assert travelers_of(ui, trip["id"])[0]["email"] == "Sam@Example.com"
+
+    @pytest.mark.parametrize("overrides", [
+        {"email": " ANA@example.com "},
+        {"email": "User-1@example.com"},
+        {"name": "   "},
+        {"email": "not-an-email"},
+        {"role": "owner"},
+    ])
+    def test_rejected_edit_leaves_the_traveler_unchanged(self, ui, overrides):
+        trip = create_trip(ui)
+        sam = add_traveler(ui, trip["id"])
+        add_traveler(ui, trip["id"], name="Ana Gomez", email="ana@example.com")
+
+        response = self.edit(ui, trip["id"], sam["id"], **overrides)
+
+        assert response.status_code == 422
+        assert travelers_of(ui, trip["id"])[0] == sam
+
+    def test_travelers_already_sharing_an_email_can_still_be_edited(self, ui, repo):
+        trip = create_trip(ui)
+        repo._storage[int(trip["id"])].travelers = [
+            Traveler(id="old-1", name="Sam", email="sam@example.com"),
+            Traveler(id="old-2", name="Sam Again", email="SAM@example.com"),
+        ]
+
+        response = self.edit(ui, trip["id"], "old-2", name="Samantha Lee")
+
+        assert response.status_code == 200, response.text
+        assert travelers_of(ui, trip["id"])[1]["name"] == "Samantha Lee"
+
+    def test_old_owner_label_is_shown_until_the_traveler_is_edited(self, ui, repo):
+        trip = create_trip(ui)
+        repo._storage[int(trip["id"])].travelers = [
+            Traveler(id="old-1", name="Sam Lee", email="sam@example.com", role="owner")
+        ]
+        assert travelers_of(ui, trip["id"])[0]["role"] == "owner"
+
+        response = self.edit(ui, trip["id"], "old-1", role="editor")
+
+        assert response.status_code == 200, response.text
+        assert travelers_of(ui, trip["id"])[0]["role"] == "editor"
+
+    def test_editing_a_missing_traveler_returns_404(self, ui):
+        trip = create_trip(ui)
+
+        response = self.edit(ui, trip["id"], "nope")
+
+        assert response.status_code == 404
+        assert travelers_of(ui, trip["id"]) == []
+
+    def test_removed_traveler_is_gone_and_removing_again_returns_404(self, ui):
+        trip = create_trip(ui)
+        sam = add_traveler(ui, trip["id"])
+        ana = add_traveler(ui, trip["id"], name="Ana Gomez", email="ana@example.com")
+        url = f"{TRIPS}/{trip['id']}/travelers/{sam['id']}"
+
+        response = ui.delete(url)
+
+        assert response.status_code == 200, response.text
+        assert response.json()["travelers"] == [ana]
+        assert travelers_of(ui, trip["id"]) == [ana]
+        assert ui.delete(url).status_code == 404
+
+    def test_old_owner_labelled_traveler_can_be_removed(self, ui, repo):
+        trip = create_trip(ui)
+        repo._storage[int(trip["id"])].travelers = [
+            Traveler(id="old-1", name="Sam Lee", email="sam@example.com", role="owner")
+        ]
+
+        response = ui.delete(f"{TRIPS}/{trip['id']}/travelers/old-1")
+
+        assert response.status_code == 200, response.text
+        assert travelers_of(ui, trip["id"]) == []
+
+    @pytest.mark.parametrize("trip_owner, trip_id", [("user-2", None), ("user-1", "999")])
+    def test_another_users_trip_and_a_missing_trip_look_the_same(
+        self, ui, trip_owner, trip_id
+    ):
+        ui.as_user(trip_owner)
+        trip = create_trip(ui)
+        sam = add_traveler(ui, trip["id"])
+        ui.as_user("user-1")
+        base = f"{TRIPS}/{trip_id or trip['id']}/travelers"
+
+        responses = [
+            ui.post(base, json=team_form_body(email="new@example.com")),
+            ui.put(f"{base}/{sam['id']}", json=team_form_body(name="Hijacked")),
+            ui.delete(f"{base}/{sam['id']}"),
+        ]
+
+        assert [r.status_code for r in responses] == [404, 404, 404]
+        ui.as_user(trip_owner)
+        assert travelers_of(ui, trip["id"]) == [sam]
+
+    def test_team_changes_leave_bookings_and_budget_untouched(self, ui):
+        trip = create_trip(
+            ui, accommodations=[wizard_accommodation()], activities=[wizard_activity()]
+        )
+        flight = add_flight(ui, trip["id"])
+        assert set_status(ui, trip["id"], "flights", flight["id"], "confirmed").status_code == 200
+        before = ui.get(f"{TRIPS}/{trip['id']}").json()
+
+        sam = add_traveler(ui, trip["id"])
+        url = f"{TRIPS}/{trip['id']}/travelers/{sam['id']}"
+        assert ui.put(url, json=team_form_body(name="Sam B")).status_code == 200
+        assert ui.delete(url).status_code == 200
+
+        after = ui.get(f"{TRIPS}/{trip['id']}").json()
+        for key in ("flights", "accommodations", "activities", "budget"):
+            assert after[key] == before[key]
+        assert after["budget"]["spent"] == 850.5
 
 
 class TestTripPlansList:

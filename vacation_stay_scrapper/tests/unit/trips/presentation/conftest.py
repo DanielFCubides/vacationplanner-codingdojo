@@ -38,7 +38,10 @@ def repo() -> InMemoryTripRepository:
 @pytest.fixture
 def ui(repo):
     session = UiSession(TestClient(app))
-    app.dependency_overrides[get_current_user] = lambda: {"sub": session.user}
+    app.dependency_overrides[get_current_user] = lambda: {
+        "sub": session.user,
+        "email": f"{session.user}@example.com",
+    }
     app.dependency_overrides[get_trip_repository] = lambda: repo
     yield session
     app.dependency_overrides.clear()

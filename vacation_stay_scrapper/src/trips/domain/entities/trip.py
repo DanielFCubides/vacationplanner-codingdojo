@@ -71,15 +71,57 @@ class Trip:
     
     # Traveler management
     
-    def add_traveler(self, traveler: Traveler):
-        """Add a traveler to the trip"""
-        if any(t.email == traveler.email for t in self.travelers):
-            raise ValueError(f"Traveler {traveler.email} already added")
+    def add_traveler(self, traveler: Traveler, owner_email: Optional[str] = None):
+        """
+        Add a traveler to the trip.
+
+        Raises:
+            ValueError: the email belongs to the Trip owner or to another
+                traveler on this trip (ignoring case)
+        """
+        self._ensure_email_available(traveler.email, owner_email)
         self.travelers.append(traveler)
+
+    def replace_traveler(self, traveler: Traveler, owner_email: Optional[str] = None):
+        """
+        Replace the traveler with the same id, keeping its position.
+
+        The email rules apply only when the email changes, so travelers that
+        already share an email can still be edited.
+
+        Raises:
+            ChildNotFound: if no traveler with the same id exists on this trip
+            ValueError: the new email is the Trip owner's or already used
+        """
+        index = next(
+            (i for i, t in enumerate(self.travelers) if t.id == traveler.id), None
+        )
+        if index is None:
+            raise ChildNotFound("Traveler", traveler.id)
+        if traveler.email.casefold() != self.travelers[index].email.casefold():
+            self._ensure_email_available(traveler.email, owner_email)
+        self.travelers[index] = traveler
+
+    def _ensure_email_available(self, email: str, owner_email: Optional[str]):
+        wanted = email.casefold()
+        if owner_email and wanted == owner_email.strip().casefold():
+            raise ValueError(
+                f"{email} is the Trip owner's email; you are already on the Team"
+            )
+        if any(t.email.casefold() == wanted for t in self.travelers):
+            raise ValueError(f"Traveler {email} already added")
     
     def remove_traveler(self, traveler_id: str):
-        """Remove a traveler from the trip"""
-        self.travelers = [t for t in self.travelers if t.id != traveler_id]
+        """
+        Remove a traveler from the trip.
+
+        Raises:
+            ChildNotFound: if no traveler with the given id exists on this trip
+        """
+        remaining = [t for t in self.travelers if t.id != traveler_id]
+        if len(remaining) == len(self.travelers):
+            raise ChildNotFound("Traveler", traveler_id)
+        self.travelers = remaining
     
     def get_owner(self) -> Optional[Traveler]:
         """Get the trip owner"""

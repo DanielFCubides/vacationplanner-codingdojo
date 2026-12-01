@@ -24,6 +24,17 @@ export interface Traveler {
     avatar: string;
 }
 
+// The label the Trip owner can give a Traveler; it grants no access.
+// ('owner' only appears on older saved Travelers.)
+export type TravelerRole = 'editor' | 'viewer';
+
+// What the Trip owner enters for a Traveler; the server assigns id and initials.
+export type TravelerInput = {
+    name: string;
+    email: string;
+    role: TravelerRole;
+};
+
 export interface FlightFormData {
     airline: string;
     flightNumber: string;
