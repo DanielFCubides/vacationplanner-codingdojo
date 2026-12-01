@@ -384,6 +384,34 @@ class TestTeamTab:
         assert after["budget"]["spent"] == 850.5
 
 
+class TestWholeTripUpdate:
+
+    @pytest.mark.parametrize("travelers", [
+        [], [{"name": "Intruder", "email": "intruder@example.com", "role": "editor"}],
+    ])
+    def test_cannot_change_travelers(self, ui, travelers):
+        trip = create_trip(ui, travelers=[wizard_traveler()])
+        before = ui.get(f"{TRIPS}/{trip['id']}").json()
+
+        response = ui.put(
+            f"{TRIPS}/{trip['id']}", json={"name": "Renamed", "travelers": travelers}
+        )
+
+        assert response.status_code == 422
+        assert "Traveler routes" in response.text
+        assert ui.get(f"{TRIPS}/{trip['id']}").json() == before
+
+    def test_still_updates_the_trip_and_keeps_its_travelers(self, ui):
+        trip = create_trip(ui, travelers=[wizard_traveler()])
+
+        response = ui.put(f"{TRIPS}/{trip['id']}", json={"name": "Renamed"})
+
+        assert response.status_code == 200, response.text
+        saved = ui.get(f"{TRIPS}/{trip['id']}").json()
+        assert saved["name"] == "Renamed"
+        assert saved["travelers"] == trip["travelers"]
+
+
 class TestTripPlansList:
 
     def test_lists_only_the_callers_trips(self, ui):

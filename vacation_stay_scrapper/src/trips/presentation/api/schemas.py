@@ -4,7 +4,7 @@ Trip API Schemas
 Pydantic models for FastAPI request/response validation.
 Matches frontend Models.ts interfaces exactly.
 """
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 from datetime import date, datetime
 from typing import Annotated, List, Optional, Literal
 
@@ -271,8 +271,9 @@ class TripUpdateRequest(BaseModel):
     end_date: Optional[date] = Field(None, alias="endDate")
     status: Optional[TripStatusType] = None
 
-    # Nested objects for update (optional)
-    travelers: Optional[List[TravelerCreateRequest]] = None
+    # Nested objects for update (optional). Travelers aren't among them: the
+    # Team decides who can open a Trip, so it changes only through the
+    # Traveler routes.
     flights: Optional[List[FlightCreateRequest]] = None
     accommodations: Optional[List[AccommodationCreateRequest]] = None
     activities: Optional[List[ActivityCreateRequest]] = None
@@ -280,6 +281,16 @@ class TripUpdateRequest(BaseModel):
 
     class Config:
         populate_by_name = True
+
+    @model_validator(mode="before")
+    @classmethod
+    def refuse_travelers(cls, data):
+        """Fail loudly rather than silently ignoring a Team change."""
+        if isinstance(data, dict) and "travelers" in data:
+            raise ValueError(
+                "Travelers can't be changed through a Trip update; use the Traveler routes"
+            )
+        return data
 
 
 class UpdateTripStatusRequest(BaseModel):

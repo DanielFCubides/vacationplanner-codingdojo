@@ -175,11 +175,6 @@ class TripMapper:
             trip.status = TripStatus.from_string(request.status)
         
         # Update nested collections (replace if provided)
-        if request.travelers is not None:
-            trip.travelers = [
-                TripMapper._traveler_from_request(t) for t in request.travelers
-            ]
-        
         if request.flights is not None:
             trip.flights = [
                 TripMapper._flight_from_request(f) for f in request.flights
