@@ -37,6 +37,8 @@ export interface ITripService {
 
     updateTraveler(tripId: string, travelerId: string, traveler: TravelerInput): Promise<Trip>;
 
+    removeTraveler(tripId: string, travelerId: string): Promise<Trip>;
+
     updateAccommodationStatus(tripId: string, accommodationId: string, status: string): Promise<Trip>;
 
     updateActivityStatus(tripId: string, activityId: string, status: string): Promise<Trip>;
@@ -277,6 +279,16 @@ class SimpleTripService implements ITripService {
         return {...trip};
     }
 
+    async removeTraveler(tripId: string, travelerId: string): Promise<Trip> {
+        await this.delay(200);
+        const trip = this.requireTrip(tripId);
+        if (!trip.travelers.some(t => t.id === travelerId)) {
+            throw new Error('Traveler not found in this trip');
+        }
+        trip.travelers = trip.travelers.filter(t => t.id !== travelerId);
+        return {...trip};
+    }
+
     private requireTrip(tripId: string): Trip {
         const trip = this.trips.find(t => t.id === tripId);
         if (!trip) throw new Error(`Trip with id ${tripId} not found`);
@@ -510,6 +522,11 @@ class ApiTripService implements ITripService {
     async updateTraveler(tripId: string, travelerId: string, traveler: TravelerInput): Promise<Trip> {
         return this.sendTravelerChange(
             `${tripId}/travelers/${travelerId}`, 'PUT', 'Failed to update traveler', traveler);
+    }
+
+    async removeTraveler(tripId: string, travelerId: string): Promise<Trip> {
+        return this.sendTravelerChange(
+            `${tripId}/travelers/${travelerId}`, 'DELETE', 'Failed to remove traveler');
     }
 
     private async sendTravelerChange(
