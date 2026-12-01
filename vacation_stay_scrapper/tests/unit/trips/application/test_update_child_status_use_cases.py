@@ -185,41 +185,41 @@ class TestUpdateAccommodationStatusUseCase:
 
     def test_updates_status_and_persists(self):
         trip = trip_with_accommodation("pending")
-        repo = make_repo(find_by_owner=trip, save=trip)
+        repo = make_repo(find_by_id=trip, save=trip)
 
         result = asyncio.run(
-            UpdateAccommodationStatusUseCase(repo).execute("1", "a1", "confirmed", "user-1")
+            UpdateAccommodationStatusUseCase(repo).execute("1", "a1", "confirmed", OWNER)
         )
 
         assert result.accommodations[0].status == "confirmed"
         repo.save.assert_called_once_with(trip)
 
     def test_raises_entity_not_found_when_trip_missing_or_not_owned(self):
-        repo = make_repo(find_by_owner=None)
+        repo = make_repo(find_by_id=None)
 
         with pytest.raises(EntityNotFound):
             asyncio.run(
-                UpdateAccommodationStatusUseCase(repo).execute("999", "a1", "confirmed", "user-1")
+                UpdateAccommodationStatusUseCase(repo).execute("999", "a1", "confirmed", OWNER)
             )
         repo.save.assert_not_called()
 
     def test_raises_child_not_found_for_unknown_accommodation(self):
         trip = trip_with_accommodation("pending")
-        repo = make_repo(find_by_owner=trip, save=trip)
+        repo = make_repo(find_by_id=trip, save=trip)
 
         with pytest.raises(ChildNotFound):
             asyncio.run(
-                UpdateAccommodationStatusUseCase(repo).execute("1", "nope", "confirmed", "user-1")
+                UpdateAccommodationStatusUseCase(repo).execute("1", "nope", "confirmed", OWNER)
             )
         repo.save.assert_not_called()
 
     def test_raises_invalid_transition_and_does_not_persist(self):
         trip = trip_with_accommodation("confirmed")
-        repo = make_repo(find_by_owner=trip, save=trip)
+        repo = make_repo(find_by_id=trip, save=trip)
 
         with pytest.raises(InvalidStatusTransition):
             asyncio.run(
-                UpdateAccommodationStatusUseCase(repo).execute("1", "a1", "pending", "user-1")
+                UpdateAccommodationStatusUseCase(repo).execute("1", "a1", "pending", OWNER)
             )
         repo.save.assert_not_called()
 

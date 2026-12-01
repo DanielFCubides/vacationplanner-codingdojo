@@ -375,13 +375,12 @@ async def update_accommodation_status(
         accommodation_id: str,
         request: ChildStatusUpdateRequest,
         use_case: UpdateAccommodationStatusUseCase = Depends(get_update_accommodation_status_use_case),
-        current_user: dict = Depends(get_current_user)
+        caller: Caller = Depends(get_caller)
 ) -> TripResponse:
     """
-    Update the status of an accommodation within a trip. Owner only.
+    Update the status of an accommodation within a trip. The trip owner and Editors may do so.
     """
-    owner_id = current_user["sub"]
-    trip = await use_case.execute(trip_id, accommodation_id, request.status, owner_id=owner_id)
+    trip = await use_case.execute(trip_id, accommodation_id, request.status, caller=caller)
     return TripMapper.to_response(trip)
 
 
