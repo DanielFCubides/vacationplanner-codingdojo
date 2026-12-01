@@ -371,7 +371,11 @@ class ApiTripService implements ITripService {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({ status }),
         });
-        if (!response.ok) throw new Error('Failed to update trip status');
+        if (!response.ok) {
+            // e.g. 403 when the caller's role no longer allows changes
+            const body = await response.json().catch(() => null);
+            throw new Error(body?.message || 'Failed to update trip status');
+        }
         return response.json();
     }
 

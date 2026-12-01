@@ -10,6 +10,7 @@ import { getStatusColor } from "./utils/StatusColors.ts";
 import { formatDate } from "./utils/formatDate.ts";
 import TravellersOverview from "./components/TravellersOverview.tsx";
 import { tripService } from "./services/TripService.ts";
+import { sharedLabel } from "./utils/team.ts";
 import { ChildType } from "./config/childStatusTransitions.ts";
 
 type TabKey = 'overview' | 'flights' | 'stays' | 'activities' | 'budget' | 'team';
@@ -65,7 +66,10 @@ const TripDetailsView = () => {
     const [originalStatus, setOriginalStatus] = useState<TripStatus | null>(null);
     const [isUpdating, setIsUpdating] = useState(false);
     const [error, setError] = useState<string | null>(null);
+    const [loadFailed, setLoadFailed] = useState(false);
     const navigate = useNavigate();
+    // Viewers read the Trip; the server refuses their changes either way.
+    const canEdit = trip?.access !== 'viewer';
 
     /**
      * Update a child's status optimistically, then reconcile with the backend.
@@ -218,12 +222,16 @@ const TripDetailsView = () => {
     ];
 
     useEffect(() => {
+        setLoadFailed(false);
         const timer = setTimeout(async () => {
             if (tripId) {
-                const fetchedTrip = await tripService.getTripById(tripId);
+                // A removed Traveler opening an old link ends up here too.
+                const fetchedTrip = await tripService.getTripById(tripId).catch(() => null);
                 if (fetchedTrip) {
                     setTrip(fetchedTrip);
                     setOriginalStatus(fetchedTrip.status);
+                } else {
+                    setLoadFailed(true);
                 }
             }
         }, 500);
@@ -249,7 +257,7 @@ const TripDetailsView = () => {
             setTrip(updatedTrip);
             setOriginalStatus(updatedTrip.status);
         } catch (err) {
-            setError('Failed to update status');
+            setError(err instanceof Error ? err.message : 'Failed to update status');
             if (trip) {
                 setTrip({ ...trip, status: originalStatus || trip.status });
             }
@@ -268,6 +276,7 @@ const TripDetailsView = () => {
             case 'flights':
                 return <TripFlightsOverview
                     trip={trip}
+                    editable={canEdit}
                     onStatusChange={(flightId, newStatus) =>
                         handleChildStatusChange('flight', flightId, newStatus)}
                     onFlightUpdate={handleFlightUpdate}
@@ -277,6 +286,7 @@ const TripDetailsView = () => {
             case 'stays':
                 return <StayOverview
                     trip={trip}
+                    editable={canEdit}
                     onStatusChange={(accommodationId, newStatus) =>
                         handleChildStatusChange('accommodation', accommodationId, newStatus)}
                     onAccommodationAdd={handleAccommodationAdd}
@@ -285,13 +295,14 @@ const TripDetailsView = () => {
             case 'activities':
                 return <ActivitiesOverview
                     trip={trip}
+                    editable={canEdit}
                     onStatusChange={(activityId, newStatus) =>
                         handleChildStatusChange('activity', activityId, newStatus)}
                     onActivityAdd={handleActivityAdd}
                 />;
 
             case 'budget':
-                return <BudgetOverview trip={trip} onBudgetUpdate={handleBudgetUpdate} />;
+                return <BudgetOverview trip={trip} editable={canEdit} onBudgetUpdate={handleBudgetUpdate} />;
 
             case 'team':
                 return <TravellersOverview
@@ -306,7 +317,7 @@ const TripDetailsView = () => {
         }
     };
 
-    if (!tripId) {
+    if (!tripId || loadFailed) {
         return (
             <div className="min-h-screen bg-gray-50 p-8 flex items-center justify-center">
                 <div className="text-center">
@@ -371,11 +382,13 @@ const TripDetailsView = () => {
                                 <select
                                     value={trip.status}
                                     onChange={(e) => handleStatusChange(e.target.value as TripStatus)}
-                                    disabled={isUpdating}
+                                    disabled={isUpdating || !canEdit}
                                     className={`px-3 py-1 rounded-full text-sm font-medium capitalize border-2 ${
                                         isUpdating
                                             ? `opacity-50 cursor-not-allowed ${getStatusColor(trip.status)}`
-                                            : `${getStatusColor(trip.status)} cursor-pointer hover:opacity-80`
+                                            : canEdit
+                                                ? `${getStatusColor(trip.status)} cursor-pointer hover:opacity-80`
+                                                : `${getStatusColor(trip.status)} cursor-default appearance-none`
                                     }`}
                                 >
                                     <option value="planning">Planning</option>
@@ -391,6 +404,12 @@ const TripDetailsView = () => {
                                     <span className="text-sm text-red-600 ml-2">{error}</span>
                                 )}
                             </div>
+
+                            {sharedLabel(trip) && (
+                                <p className="mb-3 text-sm font-medium text-purple-800">
+                                    {sharedLabel(trip)}{!canEdit && ' · View only'}
+                                </p>
+                            )}
 
                             {/* Location */}
                             <p className="text-gray-600 flex items-center gap-2 mb-2">
