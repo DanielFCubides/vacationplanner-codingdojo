@@ -562,6 +562,7 @@ async def update_trip_status(
 
     Raises:
         HTTPException: 404 if trip not found or the caller has no role on it
+        PermissionDenied: 403 if the caller may only view the trip
     """
     try:
         new_status = TripStatus.from_string(request.status)

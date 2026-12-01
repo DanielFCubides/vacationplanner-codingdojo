@@ -23,7 +23,7 @@ class TravelerCreateRequest(BaseModel):
     email: Annotated[str, StringConstraints(
         strip_whitespace=True, pattern=r'^[^@\s]+@[^@\s]+\.[^@\s]+$'
     )] = Field(..., examples=["user@example.com"])
-    # A descriptive label that grants no access; "owner" cannot be assigned.
+    # What the Traveler may do with the Trip; "owner" cannot be assigned.
     role: Literal["editor", "viewer"] = "viewer"
     avatar: Optional[str] = None
     
