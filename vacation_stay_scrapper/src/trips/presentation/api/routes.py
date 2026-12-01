@@ -525,7 +525,7 @@ async def remove_traveler(
 async def delete_trip(
         trip_id: str,
         use_case: DeleteTripUseCase = Depends(get_delete_trip_use_case),
-        current_user: dict = Depends(get_current_user)
+        caller: Caller = Depends(get_caller)
 ) -> MessageResponse:
     """
     Delete a trip. Only the owner can delete their trip.
@@ -533,13 +533,12 @@ async def delete_trip(
     Args:
         trip_id: Trip identifier
         use_case: Delete trip use case (injected)
-        current_user: Decoded JWT claims from the authenticated user
+        caller: The authenticated user
 
     Returns:
         Success message
     """
-    owner_id = current_user["sub"]
-    await use_case.execute(trip_id, owner_id=owner_id)
+    await use_case.execute(trip_id, caller=caller)
 
     return MessageResponse(
         message=f"Trip {trip_id} deleted successfully"

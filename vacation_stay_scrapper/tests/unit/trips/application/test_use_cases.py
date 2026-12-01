@@ -24,12 +24,15 @@ from src.trips.application.use_cases.delete_trip import DeleteTripUseCase
 from src.trips.application.use_cases.get_trip import GetAllTripsUseCase, GetTripUseCase
 from src.trips.application.use_cases.update_trip import UpdateTripUseCase
 from src.trips.domain.entities.trip import Trip
+from src.trips.domain.value_objects.access import Caller
 from src.trips.domain.value_objects.trip_status import TripStatus
 
 
 # ---------------------------------------------------------------------------
 # Shared helpers
 # ---------------------------------------------------------------------------
+
+OWNER = Caller(user_id="user-1")
 
 def make_trip(trip_id: int = 1, owner_id: str = "user-1") -> Trip:
     """Return a minimal valid Trip for use in tests."""
@@ -140,31 +143,31 @@ class TestDeleteTripUseCase:
 
     def test_returns_true_when_trip_is_deleted(self):
         trip = make_trip()
-        repo = make_repo(find_by_owner=trip, delete=True)
+        repo = make_repo(find_by_id=trip, delete=True)
 
-        result = asyncio.run(DeleteTripUseCase(repo).execute("42", "user-1"))
+        result = asyncio.run(DeleteTripUseCase(repo).execute("42", OWNER))
 
         assert result is True
 
     def test_calls_delete_on_the_repository(self):
         trip = make_trip()
-        repo = make_repo(find_by_owner=trip, delete=True)
+        repo = make_repo(find_by_id=trip, delete=True)
 
-        asyncio.run(DeleteTripUseCase(repo).execute("42", "user-1"))
+        asyncio.run(DeleteTripUseCase(repo).execute("42", OWNER))
 
         repo.delete.assert_called_once()
 
     def test_raises_entity_not_found_when_trip_is_missing(self):
-        repo = make_repo(find_by_owner=None)
+        repo = make_repo(find_by_id=None)
 
         with pytest.raises(EntityNotFound):
-            asyncio.run(DeleteTripUseCase(repo).execute("999", "user-1"))
+            asyncio.run(DeleteTripUseCase(repo).execute("999", OWNER))
 
     def test_does_not_call_delete_when_trip_does_not_exist(self):
-        repo = make_repo(find_by_owner=None)
+        repo = make_repo(find_by_id=None)
 
         with pytest.raises(EntityNotFound):
-            asyncio.run(DeleteTripUseCase(repo).execute("999", "user-1"))
+            asyncio.run(DeleteTripUseCase(repo).execute("999", OWNER))
 
         repo.delete.assert_not_called()
 
