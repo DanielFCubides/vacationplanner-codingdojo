@@ -34,9 +34,9 @@ def accommodation_body(**overrides) -> dict:
 
 @pytest.fixture
 def use_case():
-    async def execute(trip_id, accommodation, owner_id):
+    async def execute(trip_id, accommodation, caller):
         trip = Trip(
-            id=int(trip_id), owner_id=owner_id, name="Eurotrip",
+            id=int(trip_id), owner_id=caller.user_id, name="Eurotrip",
             destination="Paris", start_date=date(2026, 9, 19),
             end_date=date(2026, 9, 27), status=TripStatus.PLANNING,
         )
@@ -68,7 +68,7 @@ class TestAddAccommodationRoute:
         assert accommodations[0]["status"] == "pending"
         assert accommodations[0]["id"]
         _, kwargs = use_case.execute.call_args
-        assert kwargs["owner_id"] == "user-1"
+        assert kwargs["caller"].user_id == "user-1"
 
     def test_keeps_user_entered_total(self, client):
         response = client.post("/api/trips/1/accommodations", json=accommodation_body())

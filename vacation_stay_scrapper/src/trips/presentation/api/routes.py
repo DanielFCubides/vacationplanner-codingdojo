@@ -319,15 +319,13 @@ async def add_accommodation(
         trip_id: str,
         request: AccommodationCreateRequest,
         use_case: AddAccommodationUseCase = Depends(get_add_accommodation_use_case),
-        current_user: dict = Depends(get_current_user)
+        caller: Caller = Depends(get_caller)
 ) -> TripResponse:
     """
-    Add a single accommodation to a trip. Only the trip owner may do so.
+    Add a single accommodation to a trip. The trip owner and Editors may do so.
     New accommodations always start as pending; status changes go through
     the accommodation status endpoint.
     """
-    owner_id = current_user["sub"]
-
     try:
         accommodation = TripMapper._accommodation_from_request(request)
     except ValueError as e:
@@ -336,7 +334,7 @@ async def add_accommodation(
             detail=str(e)
         )
     accommodation.status = "pending"
-    result = await use_case.execute(trip_id, accommodation, owner_id=owner_id)
+    result = await use_case.execute(trip_id, accommodation, caller=caller)
     return TripMapper.to_response(result)
 
 
