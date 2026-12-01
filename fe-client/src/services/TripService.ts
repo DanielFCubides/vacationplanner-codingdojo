@@ -399,18 +399,7 @@ class ApiTripService implements ITripService {
     }
 
     async updateTripStatus(id: string, status: string): Promise<Trip> {
-        const response = await fetch(`${this.baseUrl}/${id}/status`, {
-            method: 'PATCH',
-            credentials: 'include',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ status }),
-        });
-        if (!response.ok) {
-            // e.g. 403 when the caller's role no longer allows changes
-            const body = await response.json().catch(() => null);
-            throw new Error(body?.message || 'Failed to update trip status');
-        }
-        return response.json();
+        return changeTrip(`/${id}/status`, 'PATCH', 'Failed to update trip status', { status });
     }
 
     async deleteTrip(id: string): Promise<boolean> {
@@ -427,100 +416,21 @@ class ApiTripService implements ITripService {
     }
 
     async updateFlight(tripId: string, flightId: string, updates: FlightInput): Promise<Trip> {
-        const response = await fetch(`${this.baseUrl}/${tripId}/flights/${flightId}`, {
-            method: 'PUT',
-            credentials: 'include',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(updates),
-        });
-        if (!response.ok) {
-            // Surface the backend's descriptive message (404 trip/flight
-            // not found, 422 validation) so the caller can show it inline.
-            let detail = 'Failed to update flight';
-            try {
-                const body = await response.json();
-                detail = body.details || body.message || detail;
-            } catch {
-                // response had no JSON body; keep the default message
-            }
-            throw new Error(detail);
-        }
-        return response.json();
+        return changeTrip(
+            `/${tripId}/flights/${flightId}`, 'PUT', 'Failed to update flight', updates);
     }
 
     async addFlight(tripId: string, flight: FlightInput): Promise<Trip> {
-        const response = await fetch(`${this.baseUrl}/${tripId}/flights`, {
-            method: 'POST',
-            credentials: 'include',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(flight),
-        });
-        if (!response.ok) {
-            // 404 trip not found, 422 validation (e.g. arrival before departure)
-            let detail = 'Failed to add flight';
-            try {
-                const body = await response.json();
-                if (typeof body.detail === 'string') {
-                    detail = body.detail;
-                } else {
-                    detail = body.details || body.message || detail;
-                }
-            } catch {
-                // response had no JSON body; keep the default message
-            }
-            throw new Error(detail);
-        }
-        return response.json();
+        return changeTrip(`/${tripId}/flights`, 'POST', 'Failed to add flight', flight);
     }
 
     async addAccommodation(tripId: string, accommodation: AccommodationInput): Promise<Trip> {
-        const response = await fetch(`${this.baseUrl}/${tripId}/accommodations`, {
-            method: 'POST',
-            credentials: 'include',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(accommodation),
-        });
-        if (!response.ok) {
-            // 404 trip not found, 422 validation (e.g. check-out before check-in)
-            let detail = 'Failed to add accommodation';
-            try {
-                const body = await response.json();
-                if (typeof body.detail === 'string') {
-                    detail = body.detail;
-                } else {
-                    detail = body.details || body.message || detail;
-                }
-            } catch {
-                // response had no JSON body; keep the default message
-            }
-            throw new Error(detail);
-        }
-        return response.json();
+        return changeTrip(
+            `/${tripId}/accommodations`, 'POST', 'Failed to add accommodation', accommodation);
     }
 
     async updateBudget(tripId: string, budget: BudgetInput): Promise<Trip> {
-        const response = await fetch(`${this.baseUrl}/${tripId}/budget`, {
-            method: 'PUT',
-            credentials: 'include',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(budget),
-        });
-        if (!response.ok) {
-            // 404 trip not found, 422 validation (e.g. duplicate category name)
-            let detail = 'Failed to update budget';
-            try {
-                const body = await response.json();
-                if (typeof body.detail === 'string') {
-                    detail = body.detail;
-                } else {
-                    detail = body.details || body.message || detail;
-                }
-            } catch {
-                // response had no JSON body; keep the default message
-            }
-            throw new Error(detail);
-        }
-        return response.json();
+        return changeTrip(`/${tripId}/budget`, 'PUT', 'Failed to update budget', budget);
     }
 
     async updateAccommodationStatus(tripId: string, accommodationId: string, status: string): Promise<Trip> {
@@ -530,28 +440,7 @@ class ApiTripService implements ITripService {
     }
 
     async addActivity(tripId: string, activity: ActivityInput): Promise<Trip> {
-        const response = await fetch(`${this.baseUrl}/${tripId}/activities`, {
-            method: 'POST',
-            credentials: 'include',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(activity),
-        });
-        if (!response.ok) {
-            // 404 trip not found, 422 validation (e.g. negative cost)
-            let detail = 'Failed to add activity';
-            try {
-                const body = await response.json();
-                if (typeof body.detail === 'string') {
-                    detail = body.detail;
-                } else {
-                    detail = body.details || body.message || detail;
-                }
-            } catch {
-                // response had no JSON body; keep the default message
-            }
-            throw new Error(detail);
-        }
-        return response.json();
+        return changeTrip(`/${tripId}/activities`, 'POST', 'Failed to add activity', activity);
     }
 
     async updateActivityStatus(tripId: string, activityId: string, status: string): Promise<Trip> {
