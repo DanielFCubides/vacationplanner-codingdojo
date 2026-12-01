@@ -10,7 +10,6 @@ from typing import List, Annotated
 
 from fastapi.security import HTTPBearer
 
-from src.shared.infrastructure.auth.dependencies import get_current_user
 from src.shared.infrastructure.telemetry.span_enrichment import enrich_span, EntityContext
 
 
@@ -127,21 +126,19 @@ async def create_trip(
 )
 async def get_all_trips(
         use_case: GetAllTripsUseCase = Depends(get_get_all_trips_use_case),
-        current_user: dict = Depends(get_current_user),
         caller: Caller = Depends(get_caller)
 ) -> TripListResponse:
     """
-    Get all trips belonging to the authenticated user.
+    Get the trips the authenticated user owns or is a Traveler on.
 
     Args:
         use_case: Get all trips use case (injected)
-        current_user: Decoded JWT claims from the authenticated user
+        caller: The authenticated user
 
     Returns:
-        List of trips owned by the current user
+        The user's own trips and the ones shared with them
     """
-    owner_id = current_user["sub"]
-    trips = await use_case.execute(owner_id=owner_id)
+    trips = await use_case.execute(caller)
 
     return TripListResponse(
         trips=[TripMapper.to_response(trip, caller) for trip in trips],

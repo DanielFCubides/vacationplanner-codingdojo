@@ -63,14 +63,24 @@ class GetAllTripsUseCase:
         """
         self._repository = repository
     
-    async def execute(self, owner_id: str) -> List[Trip]:
+    async def execute(self, caller: Caller) -> List[Trip]:
         """
-        Get all trips belonging to the authenticated owner.
+        Get the trips the caller owns or is a Traveler on.
+
+        Also refreshes how the caller is shown on the trips they own, which is
+        what their Travelers see.
 
         Args:
-            owner_id: Authenticated user ID (JWT sub claim)
+            caller: The authenticated user
 
         Returns:
-            List of trips owned by the user
+            Trips the caller has a role on
         """
-        return await self._repository.find_all_by_owner(owner_id)
+        await self._repository.update_owner_profile(
+            caller.user_id, caller.name, caller.email
+        )
+        trips = await self._repository.find_all_accessible(
+            caller.user_id, caller.verified_email
+        )
+        # The query only narrows the candidates; the Trip's role rule decides.
+        return [trip for trip in trips if trip.role_of(caller) is not None]

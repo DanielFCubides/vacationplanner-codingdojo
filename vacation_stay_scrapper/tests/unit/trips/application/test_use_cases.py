@@ -121,16 +121,16 @@ class TestGetAllTripsUseCase:
 
     def test_returns_all_trips_from_repository(self):
         trips = [make_trip(), make_trip()]
-        repo = make_repo(find_all_by_owner=trips)
+        repo = make_repo(find_all_accessible=trips)
 
-        result = asyncio.run(GetAllTripsUseCase(repo).execute("user-1"))
+        result = asyncio.run(GetAllTripsUseCase(repo).execute(OWNER))
 
         assert result == trips
 
     def test_returns_empty_list_when_no_trips_exist(self):
-        repo = make_repo(find_all_by_owner=[])
+        repo = make_repo(find_all_accessible=[])
 
-        result = asyncio.run(GetAllTripsUseCase(repo).execute("user-1"))
+        result = asyncio.run(GetAllTripsUseCase(repo).execute(OWNER))
 
         assert result == []
 
