@@ -6,6 +6,9 @@ See conftest.py for the request bodies, which mirror what the UI sends.
 """
 import pytest
 
+from main import app
+from src.shared.infrastructure.auth.dependencies import get_current_user
+
 from .conftest import (
     accommodation_form_body,
     flight_form_body,
@@ -145,6 +148,84 @@ class TestWizardTravelers:
         response = ui.post(TRIPS, json=wizard_trip_body(travelers=travelers))
 
         assert response.status_code == 422
+
+
+def team_form_body(**overrides) -> dict:
+    """TravelerInput as TripTravelerForm submits it (add and edit)."""
+    body = {"name": "Sam Lee", "email": "sam@example.com", "role": "viewer"}
+    body.update(overrides)
+    return body
+
+
+def travelers_of(ui, trip_id: str) -> list:
+    return ui.get(f"{TRIPS}/{trip_id}").json()["travelers"]
+
+
+def add_traveler(ui, trip_id: str, **overrides) -> dict:
+    response = ui.post(f"{TRIPS}/{trip_id}/travelers", json=team_form_body(**overrides))
+    assert response.status_code == 201, response.text
+    return response.json()["travelers"][-1]
+
+
+class TestTeamTab:
+
+    def test_added_traveler_is_saved_on_the_trip(self, ui):
+        trip = create_trip(ui)
+
+        response = ui.post(
+            f"{TRIPS}/{trip['id']}/travelers",
+            json={"name": " Sam Lee ", "email": "sam@example.com"},
+        )
+
+        assert response.status_code == 201, response.text
+        [saved] = travelers_of(ui, trip["id"])
+        assert saved["id"]
+        assert saved == {
+            "id": saved["id"], "name": "Sam Lee", "email": "sam@example.com",
+            "role": "viewer", "avatar": "SL",
+        }
+
+    @pytest.mark.parametrize("email, reason", [
+        (" SAM@Example.com ", "already added"),
+        ("User-1@example.com", "Trip owner"),
+    ])
+    def test_adding_a_taken_email_is_rejected(self, ui, email, reason):
+        trip = create_trip(ui)
+        add_traveler(ui, trip["id"])
+
+        response = ui.post(
+            f"{TRIPS}/{trip['id']}/travelers",
+            json=team_form_body(name="Other", email=email),
+        )
+
+        assert response.status_code == 422
+        assert reason in response.json()["detail"]
+        assert [t["name"] for t in travelers_of(ui, trip["id"])] == ["Sam Lee"]
+
+    @pytest.mark.parametrize("overrides", [
+        {"name": "   "}, {"email": "not-an-email"}, {"role": "owner"},
+    ])
+    def test_adding_invalid_details_is_rejected(self, ui, overrides):
+        trip = create_trip(ui)
+
+        response = ui.post(
+            f"{TRIPS}/{trip['id']}/travelers", json=team_form_body(**overrides)
+        )
+
+        assert response.status_code == 422
+        assert travelers_of(ui, trip["id"]) == []
+
+    def test_token_without_an_email_skips_the_owner_check(self, ui):
+        trip = create_trip(ui)
+        app.dependency_overrides[get_current_user] = lambda: {"sub": "user-1"}
+
+        add_traveler(ui, trip["id"], email="user-1@example.com")
+
+    def test_the_same_person_can_join_several_trips(self, ui):
+        first, second = create_trip(ui), create_trip(ui)
+
+        add_traveler(ui, first["id"])
+        add_traveler(ui, second["id"])
 
 
 class TestTripPlansList:
