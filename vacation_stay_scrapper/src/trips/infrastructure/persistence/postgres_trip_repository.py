@@ -40,10 +40,13 @@ class PostgresTripRepository(ITripRepository):
 
         return trip
 
-    async def find_by_id(self, trip_id: int) -> Optional[Trip]:
-        result = await self._session.execute(
-            select(TripOrm).where(TripOrm.id_ == trip_id)
-        )
+    async def find_by_id(self, trip_id: int, for_update: bool = False) -> Optional[Trip]:
+        query = select(TripOrm).where(TripOrm.id_ == trip_id)
+        if for_update:
+            # Row lock held until commit. The children are loaded by later
+            # queries, so they are read after any earlier writer has finished.
+            query = query.with_for_update()
+        result = await self._session.execute(query)
         model = result.scalar_one_or_none()
         return TripOrmMapper.to_domain(model) if model else None
 

@@ -46,12 +46,13 @@ class InMemoryTripRepository(ITripRepository):
         self._storage[trip.id] = trip
         return trip
     
-    async def find_by_id(self, trip_id: int) -> Optional[Trip]:
+    async def find_by_id(self, trip_id: int, for_update: bool = False) -> Optional[Trip]:
         """
         Find trip by ID
 
         Args:
             trip_id: Trip integer identifier
+            for_update: Ignored; in-memory storage doesn't lock
 
         Returns:
             Trip if found, None otherwise
