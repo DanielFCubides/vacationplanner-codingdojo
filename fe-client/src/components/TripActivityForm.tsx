@@ -1,4 +1,7 @@
 import {useState} from "react";
+import {inputClass, labelClass} from "./formStyles.ts";
+import FormActions from "./FormActions.tsx";
+import {ACTIVITY_CATEGORIES} from "../config/tripOptions.ts";
 import {ActivityInput} from "../Models.ts";
 
 interface Props {
@@ -7,19 +10,6 @@ interface Props {
     onSave: (values: ActivityInput) => void;
     onCancel: () => void;
 }
-
-// Same Activity categories the new trip wizard offers.
-const ACTIVITY_CATEGORIES = [
-    "Sightseeing",
-    "Adventure",
-    "Food & Dining",
-    "Entertainment",
-    "Relaxation",
-    "Shopping",
-];
-
-const inputClass = "w-full border border-gray-300 rounded-md px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500";
-const labelClass = "block text-xs text-gray-500 mb-1";
 
 const TripActivityForm = ({saving, error, onSave, onCancel}: Props) => {
     const [name, setName] = useState("");
@@ -75,16 +65,7 @@ const TripActivityForm = ({saving, error, onSave, onCancel}: Props) => {
                        onChange={(e) => setDescription(e.target.value)}/>
             </div>
             {error && <p className="text-sm text-red-600">{error}</p>}
-            <div className="flex gap-2">
-                <button type="submit" disabled={saving}
-                        className="px-3 py-1.5 bg-blue-600 text-white text-sm rounded-md hover:bg-blue-700 disabled:opacity-50">
-                    {saving ? "Saving…" : "Save"}
-                </button>
-                <button type="button" onClick={onCancel} disabled={saving}
-                        className="px-3 py-1.5 bg-gray-200 text-gray-700 text-sm rounded-md hover:bg-gray-300 disabled:opacity-50">
-                    Cancel
-                </button>
-            </div>
+            <FormActions saving={saving} onCancel={onCancel}/>
         </form>
     );
 };
