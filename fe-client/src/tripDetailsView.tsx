@@ -49,24 +49,25 @@ const CHILDREN = {
     },
 } as const;
 
+const childrenOf = (trip: Trip, childType: ChildType): { id: string; status: string }[] =>
+    trip[CHILDREN[childType].list];
+
 /**
- * Return a shallow clone of the trip with a single child's status changed.
- * Used for the optimistic UI update before the PATCH resolves (FR-9).
+ * Return a shallow clone of the trip with one child moved from one status to
+ * another; a child no longer at `from` is left alone. Used for the optimistic
+ * UI update before the PATCH resolves (FR-9), and to undo it.
  */
-const applyChildStatus = (
+const moveChildStatus = (
     trip: Trip,
     childType: ChildType,
     childId: string,
-    newStatus: string,
-): Trip => {
-    const { list } = CHILDREN[childType];
-    const children: { id: string; status: string }[] = trip[list];
-    return {
-        ...trip,
-        [list]: children.map(child =>
-            child.id === childId ? { ...child, status: newStatus } : child),
-    } as Trip;
-};
+    from: string,
+    to: string,
+): Trip => ({
+    ...trip,
+    [CHILDREN[childType].list]: childrenOf(trip, childType).map(child =>
+        child.id === childId && child.status === from ? { ...child, status: to } : child),
+} as Trip);
 
 const TripDetailsView = () => {
     const { tripId } = useParams();
@@ -83,7 +84,8 @@ const TripDetailsView = () => {
 
     /**
      * Update a child's status optimistically, then reconcile with the backend.
-     * On failure, revert to the previous trip and surface the error (FR-9).
+     * On failure, undo only this change and surface the error (FR-9): other
+     * changes may have landed while it was being saved.
      */
     const handleChildStatusChange = async (
         childType: ChildType,
@@ -91,13 +93,16 @@ const TripDetailsView = () => {
         newStatus: string,
     ) => {
         if (!trip) return;
-        const previous = trip;
-        setTrip(applyChildStatus(trip, childType, childId, newStatus));
+        const oldStatus = childrenOf(trip, childType).find(c => c.id === childId)?.status;
+        if (!oldStatus) return;
+        const move = (from: string, to: string) => setTrip(current =>
+            current && moveChildStatus(current, childType, childId, from, to));
+        move(oldStatus, newStatus);
         try {
             // Authoritative response carries the recalculated budget (FR-12).
-            setTrip(await CHILDREN[childType].saveStatus(previous.id, childId, newStatus));
+            setTrip(await CHILDREN[childType].saveStatus(trip.id, childId, newStatus));
         } catch (err) {
-            setTrip(previous);
+            move(newStatus, oldStatus);
             setToast(err instanceof Error ? err.message : 'Failed to update status');
         }
     };
