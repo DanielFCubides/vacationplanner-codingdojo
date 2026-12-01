@@ -39,12 +39,11 @@ class Traveler:
         return "".join(word[0] for word in picked).upper()
 
     def is_owner(self) -> bool:
-        """Check if traveler is the trip owner"""
+        """
+        Check for the old "owner" role. It doesn't make someone the Trip owner;
+        access comes from Trip.role_of.
+        """
         return self.role == "owner"
-    
-    def can_edit(self) -> bool:
-        """Check if traveler can edit the trip"""
-        return self.role in ["owner", "editor"]
     
     def __str__(self) -> str:
         return f"{self.name} ({self.email})"
