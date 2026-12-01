@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { tripService } from '../services/TripService';
 import { useAuth } from '../hooks/useAuth';
 import { parseDate, toLocalDateString } from '../utils/formatDate';
+import { initialsFor, isValidEmail, sameEmail } from '../utils/team.ts';
 
 // Import step components
 import OverviewStep from './wizard-steps/OverviewStep';
@@ -15,7 +16,7 @@ import TeamStep from './wizard-steps/TeamStep';
 
 const NewTripWizard = () => {
     const navigate = useNavigate();
-    const { isAuthenticated } = useAuth();
+    const { isAuthenticated, user } = useAuth();
     const [currentStep, setCurrentStep] = useState(0);
     const [formData, setFormData] = useState({
         overview: {
@@ -122,6 +123,24 @@ const NewTripWizard = () => {
             return;
         }
 
+        // Guard: a Traveler needs both a name and a usable email, or neither.
+        const travelerName = formData.team.name.trim();
+        const travelerEmail = formData.team.email.trim();
+        let travelerProblem = '';
+        if (!!travelerName !== !!travelerEmail) {
+            travelerProblem = "Please fill in both the traveler's name and email, or leave both empty.";
+        } else if (travelerEmail && !isValidEmail(travelerEmail)) {
+            travelerProblem = "Please enter a valid email for the traveler.";
+        } else if (sameEmail(travelerEmail, user?.email)) {
+            travelerProblem = "That is your own email. You're already on the Team as Trip owner.";
+        }
+        if (travelerProblem) {
+            alert(travelerProblem);
+            const teamStep = steps.findIndex(s => s.id === 'team');
+            if (teamStep >= 0) setCurrentStep(teamStep);
+            return;
+        }
+
         try {
             // Backend `date` fields reject full ISO datetime strings, so serialize
             // date-only values as YYYY-MM-DD (local calendar day) before sending.
@@ -209,19 +228,13 @@ const NewTripWizard = () => {
             
             // Create travelers array if traveler data exists
             const travelers = [];
-            if (formData.team.name || formData.team.email) {
-                // Generate initials for avatar
-                const nameParts = (formData.team.name || '').trim().split(' ');
-                const initials = nameParts.length >= 2 
-                    ? `${nameParts[0][0]}${nameParts[nameParts.length - 1][0]}`.toUpperCase()
-                    : (formData.team.name || 'U')[0].toUpperCase();
-                
+            if (travelerName) {
                 travelers.push({
                     id: `traveler_${Date.now()}`,
-                    name: formData.team.name || '',
-                    email: formData.team.email || '',
-                    role: (formData.team.role || 'viewer') as 'owner' | 'editor' | 'viewer',
-                    avatar: initials,
+                    name: travelerName,
+                    email: travelerEmail,
+                    role: (formData.team.role || 'viewer') as 'editor' | 'viewer',
+                    avatar: initialsFor(travelerName),
                 });
             }
             
