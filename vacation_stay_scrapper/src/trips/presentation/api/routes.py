@@ -254,15 +254,12 @@ async def update_flight(
         request: FlightUpdateRequest,
         use_case: UpdateFlightUseCase = Depends(get_update_flight_use_case),
         get_use_case: GetTripUseCase = Depends(get_get_trip_use_case),
-        current_user: dict = Depends(get_current_user),
         caller: Caller = Depends(get_caller)
 ) -> TripResponse:
     """
-    Update a single flight within a trip by its stable ID. Only the trip
-    owner may do so. Other flights and collections are left untouched.
+    Update a single flight within a trip by its stable ID. The trip owner and
+    Editors may do so. Other flights and collections are left untouched.
     """
-    owner_id = current_user["sub"]
-
     trip = await get_use_case.execute(
         trip_id, caller=caller, permission=TripPermission.EDIT
     )
@@ -280,7 +277,7 @@ async def update_flight(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=str(e)
         )
-    result = await use_case.execute(trip_id, updated_flight, owner_id=owner_id)
+    result = await use_case.execute(trip_id, updated_flight, caller=caller)
     return TripMapper.to_response(result)
 
 
