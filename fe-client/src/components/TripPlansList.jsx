@@ -1,7 +1,7 @@
 import React, {useEffect, useState} from 'react';
 import {useNavigate} from 'react-router-dom';
 import {tripService} from '../services/TripService';
-import {parseDate} from '../utils/formatDate';
+import {formatDateWithYear} from '../utils/formatDate';
 import {useAuth} from '../hooks/useAuth';
 import {sharedLabel, teamSize} from '../utils/team.ts';
 
@@ -44,14 +44,6 @@ const TripPlansList = () => {
             default:
                 return 'bg-gray-100 text-gray-800 border-gray-200';
         }
-    };
-
-    const formatDate = (date) => {
-        return parseDate(date).toLocaleDateString('en-US', {
-            year: 'numeric',
-            month: 'short',
-            day: 'numeric',
-        });
     };
 
     const handleCardClick = (tripId) => {
@@ -140,11 +132,11 @@ const TripPlansList = () => {
                             </div>
                             <div>
                                 <p className="text-gray-500 text-xs mb-1">Departure</p>
-                                <p className="font-medium text-gray-900">{formatDate(trip.startDate)}</p>
+                                <p className="font-medium text-gray-900">{formatDateWithYear(trip.startDate)}</p>
                             </div>
                             <div>
                                 <p className="text-gray-500 text-xs mb-1">Return</p>
-                                <p className="font-medium text-gray-900">{formatDate(trip.endDate)}</p>
+                                <p className="font-medium text-gray-900">{formatDateWithYear(trip.endDate)}</p>
                             </div>
                             <div>
                                 <p className="text-gray-500 text-xs mb-1">Budget</p>
@@ -175,11 +167,8 @@ const TripPlansList = () => {
                                 </div>
                             </div>
 
+                            {/* Its click bubbles to the card, which opens the Trip. */}
                             <button
-                                onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleCardClick(trip.id);
-                                }}
                                 className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-blue-600 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors"
                             >
                                 View Details
