@@ -119,6 +119,18 @@ class TestWizardTravelers:
         assert saved["email"] == "maria@example.com"
         assert saved["avatar"] == "MC"
 
+    def test_two_travelers_cannot_share_an_email_in_any_capitalization(self, ui):
+        travelers = [
+            wizard_traveler(email="ana@example.com"),
+            wizard_traveler(name="Ana Two", email=" ANA@Example.com "),
+        ]
+
+        response = ui.post(TRIPS, json=wizard_trip_body(travelers=travelers))
+
+        assert response.status_code == 422
+        assert "already" in response.json()["detail"]
+        assert ui.get(TRIPS).json()["total"] == 0
+
 
 class TestTripPlansList:
 

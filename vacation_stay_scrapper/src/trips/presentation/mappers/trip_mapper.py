@@ -124,7 +124,7 @@ class TripMapper:
             categories=[]
         )
         
-        return Trip(
+        trip = Trip(
             id=None,
             owner_id=owner_id,
             name=request.name,
@@ -132,13 +132,18 @@ class TripMapper:
             start_date=request.start_date,
             end_date=request.end_date,
             status=TripStatus.from_string(request.status or "planning"),
-            travelers=travelers,
             flights=flights,
             accommodations=accommodations,
             activities=activities,
             budget=budget,
             created_at=date_type.today()
         )
+
+        # Added through the aggregate so the Team rules apply on creation too.
+        for traveler in travelers:
+            trip.add_traveler(traveler)
+
+        return trip
     
     @staticmethod
     def update_from_request(trip: Trip, request: TripUpdateRequest) -> Trip:
