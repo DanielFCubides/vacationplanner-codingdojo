@@ -1,7 +1,9 @@
 from datetime import date
 
+from ..load_trip import load_trip
 from ...domain.entities.trip import Trip
 from ...domain.repositories.trip_repository import ITripRepository
+from ...domain.value_objects.access import Caller, TripPermission
 from ...domain.value_objects.trip_status import TripStatus
 from ....shared.domain.exceptions import EntityNotFound
 
@@ -10,62 +12,53 @@ class UpdateTripUseCase:
     def __init__(self, repository: ITripRepository):
         self._repository = repository
 
-    async def execute(self, trip_id: str, updated_trip: Trip, owner_id: str) -> Trip:
+    async def execute(self, trip_id: str, updated_trip: Trip, caller: Caller) -> Trip:
         """
-        Update a trip owned by the authenticated user.
-
-        Verifies the trip exists and belongs to the given owner before
-        applying the update. Both "not found" and "wrong owner" raise
-        EntityNotFound to avoid leaking trip existence to other users.
+        Save changes to a trip the caller may edit (owner or Editor).
 
         Args:
             trip_id: Trip identifier string
             updated_trip: Trip entity with updates applied
-            owner_id: Authenticated user ID (JWT sub claim)
+            caller: The authenticated user
 
         Returns:
             Updated trip
 
         Raises:
-            EntityNotFound: If trip doesn't exist or is not owned by the user
+            EntityNotFound: trip missing or the caller has no role on it
+            PermissionDenied: the caller may only view the trip
         """
-        trip_id_int = int(trip_id)
-
-        existing_trip = await self._repository.find_by_owner(trip_id_int, owner_id)
-        if existing_trip is None:
-            raise EntityNotFound(entity_type="Trip", entity_id=trip_id)
+        await load_trip(self._repository, trip_id, caller, TripPermission.EDIT)
 
         # Spent is derived from committed children, never taken from the client.
         updated_trip.recalculate_spent()
 
         return await self._repository.save(updated_trip)
 
-    async def update_status(self, trip_id: str, owner_id: str, new_status: TripStatus) -> Trip:
+    async def update_status(self, trip_id: str, caller: Caller, new_status: TripStatus) -> Trip:
         """
-        Update the status of a trip owned by the authenticated user.
+        Update the status of a trip the caller may edit.
 
-        Verifies the trip exists and belongs to the given owner before
-        applying the status update. Uses the repository's update_status method
-        to avoid SQLAlchemy identity map conflicts.
+        Uses the repository's update_status method to avoid SQLAlchemy
+        identity map conflicts.
 
         Args:
             trip_id: Trip identifier string
-            owner_id: Authenticated user ID (JWT sub claim)
+            caller: The authenticated user
             new_status: New status to apply to the trip
 
         Returns:
             Updated trip
 
         Raises:
-            EntityNotFound: If trip doesn't exist or is not owned by the user
+            EntityNotFound: trip missing or the caller has no role on it
+            PermissionDenied: the caller may only view the trip
         """
-        trip_id_int = int(trip_id)
+        trip = await load_trip(
+            self._repository, trip_id, caller, TripPermission.EDIT
+        )
 
-        trip = await self._repository.find_by_owner(trip_id_int, owner_id)
-        if trip is None:
-            raise EntityNotFound(entity_type="Trip", entity_id=trip_id)
-
-        updated = await self._repository.update_status(trip_id_int, str(new_status))
+        updated = await self._repository.update_status(trip.id, str(new_status))
 
         if not updated:
             raise EntityNotFound(entity_type="Trip", entity_id=trip_id)

@@ -182,24 +182,21 @@ async def update_trip(
         request: TripUpdateRequest,
         use_case: UpdateTripUseCase = Depends(get_update_trip_use_case),
         get_use_case: GetTripUseCase = Depends(get_get_trip_use_case),
-        current_user: dict = Depends(get_current_user),
         caller: Caller = Depends(get_caller)
 ) -> TripResponse:
     """
-    Update an existing trip. Only the owner can update their trip.
+    Update an existing trip. The trip owner and Editors may do so.
 
     Args:
         trip_id: Trip identifier
         request: Trip update request
         use_case: Update trip use case (injected)
         get_use_case: Get trip use case (injected)
-        current_user: Decoded JWT claims from the authenticated user
+        caller: The authenticated user
 
     Returns:
         Updated trip details
     """
-    owner_id = current_user["sub"]
-
     # Refuse anyone who may not edit before changing the loaded trip
     existing_trip = await get_use_case.execute(
         trip_id, caller=caller, permission=TripPermission.EDIT
@@ -208,8 +205,7 @@ async def update_trip(
     # Apply changes from request onto the existing entity
     updated_trip = TripMapper.update_from_request(existing_trip, request)
 
-    # Persist update, scoped to owner
-    result = await use_case.execute(trip_id, updated_trip, owner_id=owner_id)
+    result = await use_case.execute(trip_id, updated_trip, caller=caller)
 
     return TripMapper.to_response(result)
 
@@ -545,28 +541,26 @@ async def update_trip_status(
         trip_id: str,
         request: UpdateTripStatusRequest,
         use_case: UpdateTripUseCase = Depends(get_update_trip_use_case),
-        current_user: dict = Depends(get_current_user)
+        caller: Caller = Depends(get_caller)
 ) -> TripResponse:
     """
-    Update the status of a trip. Only the owner can update their trip's status.
+    Update the status of a trip. The trip owner and Editors may do so.
 
     Args:
         trip_id: Trip identifier
         request: Update trip status request
         use_case: Update trip use case (injected)
-        current_user: Decoded JWT claims from the authenticated user
+        caller: The authenticated user
 
     Returns:
         Updated trip details
 
     Raises:
-        HTTPException: 404 if trip not found or not owned by user
+        HTTPException: 404 if trip not found or the caller has no role on it
     """
-    owner_id = current_user["sub"]
-
     try:
         new_status = TripStatus.from_string(request.status)
-        updated_trip = await use_case.update_status(trip_id, owner_id, new_status)
+        updated_trip = await use_case.update_status(trip_id, caller, new_status)
         return TripMapper.to_response(updated_trip)
     except EntityNotFound as e:
         raise HTTPException(

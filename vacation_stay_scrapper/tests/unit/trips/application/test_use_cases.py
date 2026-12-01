@@ -182,33 +182,33 @@ class TestUpdateTripUseCase:
         existing = make_trip(trip_id=1)
         updated = make_trip(trip_id=1)
         updated.name = "Updated Name"
-        repo = make_repo(find_by_owner=existing, save=updated)
+        repo = make_repo(find_by_id=existing, save=updated)
 
-        result = asyncio.run(UpdateTripUseCase(repo).execute("1", updated, "user-1"))
+        result = asyncio.run(UpdateTripUseCase(repo).execute("1", updated, OWNER))
 
         assert result == updated
 
     def test_saves_the_updated_trip_to_repository(self):
         existing = make_trip(trip_id=1)
         updated = make_trip(trip_id=1)
-        repo = make_repo(find_by_owner=existing, save=updated)
+        repo = make_repo(find_by_id=existing, save=updated)
 
-        asyncio.run(UpdateTripUseCase(repo).execute("1", updated, "user-1"))
+        asyncio.run(UpdateTripUseCase(repo).execute("1", updated, OWNER))
 
         repo.save.assert_called_once_with(updated)
 
     def test_raises_entity_not_found_when_trip_is_missing(self):
         updated = make_trip()
-        repo = make_repo(find_by_owner=None)
+        repo = make_repo(find_by_id=None)
 
         with pytest.raises(EntityNotFound):
-            asyncio.run(UpdateTripUseCase(repo).execute("999", updated, "user-1"))
+            asyncio.run(UpdateTripUseCase(repo).execute("999", updated, OWNER))
 
     def test_does_not_save_when_trip_does_not_exist(self):
         updated = make_trip()
-        repo = make_repo(find_by_owner=None)
+        repo = make_repo(find_by_id=None)
 
         with pytest.raises(EntityNotFound):
-            asyncio.run(UpdateTripUseCase(repo).execute("999", updated, "user-1"))
+            asyncio.run(UpdateTripUseCase(repo).execute("999", updated, OWNER))
 
         repo.save.assert_not_called()
