@@ -1,0 +1,39 @@
+name: Continuous Deployment
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Continuous Deployment
+    runs-on: ubuntu-24.04-arm
+    environment: production
+    env:
+      PORTAINER_URL: ${{ vars.PORTAINER_URL }}
+      PORTAINER_API_TOKEN: ${{ secrets.PORTAINER_API_TOKEN }}
+      PORTAINER_ENDPOINT_ID: ${{ vars.PORTAINER_ENDPOINT_ID }}
+      PORTAINER_STACK_NAME: ${{ vars.PORTAINER_STACK_NAME }}
+      DOCKER_HUB_REGISTRY_SEBAS: ${{ vars.DOCKER_HUB_REGISTRY_SEBAS }}
+      SERVICES_HOST: ${{ vars.SERVICES_HOST }}
+      MANIFEST_BOOTSTRAP: ${{ vars.MANIFEST_BOOTSTRAP }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oras-project/setup-oras@v1
+      - name: Authenticate to Docker Hub
+        env:
+          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME_SEBAS }}
+          DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD_SEBAS }}
+        run: printf '%s' "$DOCKER_PASSWORD" | oras login docker.io -u "$DOCKER_USERNAME" --password-stdin
+      - name: Deploy Portainer stack
+        id: deployment
+        run: python3 scripts/deploy_portainer.py deploy
+      - name: Verify containers and service health
+        id: health
+        if: steps.deployment.outputs.deployed == 'true'
+        run: python3 scripts/deploy_portainer.py verify
+      - name: Publish verified production state
+        if: steps.health.outputs.verified == 'true'
+        run: python3 scripts/deploy_portainer.py publish
