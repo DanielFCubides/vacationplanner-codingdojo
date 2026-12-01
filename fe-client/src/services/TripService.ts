@@ -545,6 +545,11 @@ class ApiTripService implements ITripService {
                 const body = await response.json();
                 if (typeof body.detail === 'string') {
                     detail = body.detail;
+                } else if (Array.isArray(body.detail)) {
+                    // Schema errors arrive as a list; name the rejected fields.
+                    const fields = body.detail.map(
+                        (e: { loc: string[] }) => e.loc[e.loc.length - 1]);
+                    detail = `${fallback}: check the ${fields.join(', ')}`;
                 } else {
                     detail = body.details || body.message || detail;
                 }
