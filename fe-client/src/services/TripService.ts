@@ -309,6 +309,40 @@ class SimpleTripService implements ITripService {
 // ============================================
 // API IMPLEMENTATION
 // ============================================
+const TRIPS_URL = `${BACKEND_URL}/vacation-planner/api/trips`;
+
+// Every call carries the session cookie; the backend takes the owner from it,
+// so no owner id is ever sent. `path` is relative to the trips collection.
+const request = (path: string, method = 'GET', body?: unknown): Promise<Response> =>
+    fetch(`${TRIPS_URL}${path}`, {
+        method,
+        credentials: 'include',
+        headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+        body: body === undefined ? undefined : JSON.stringify(body),
+    });
+
+// The server's reason for refusing a change (role too low, missing Trip child,
+// invalid transition or details), or the fallback when it gives none.
+const refusalReason = async (response: Response, fallback: string): Promise<string> => {
+    const body = await response.json().catch(() => null);
+    if (typeof body?.detail === 'string') return body.detail;
+    if (Array.isArray(body?.detail)) {
+        // Schema errors arrive as a list; name the rejected fields.
+        const fields = body.detail.map((e: { loc: string[] }) => e.loc[e.loc.length - 1]);
+        return `${fallback}: check the ${fields.join(', ')}`;
+    }
+    return body?.details || body?.message || fallback;
+};
+
+// Resolves to the server's updated Trip, or rejects with its reason.
+const changeTrip = async (
+    path: string, method: string, fallback: string, body?: unknown,
+): Promise<Trip> => {
+    const response = await request(path, method, body);
+    if (!response.ok) throw new Error(await refusalReason(response, fallback));
+    return response.json();
+};
+
 class ApiTripService implements ITripService {
     public readonly serviceName = "vacation-planner";
     private baseUrl: string;
@@ -388,7 +422,8 @@ class ApiTripService implements ITripService {
     }
 
     async updateFlightStatus(tripId: string, flightId: string, status: string): Promise<Trip> {
-        return this.patchChildStatus(`${tripId}/flights/${flightId}/status`, status);
+        return changeTrip(
+            `/${tripId}/flights/${flightId}/status`, 'PATCH', 'Failed to update status', { status });
     }
 
     async updateFlight(tripId: string, flightId: string, updates: FlightInput): Promise<Trip> {
@@ -489,7 +524,9 @@ class ApiTripService implements ITripService {
     }
 
     async updateAccommodationStatus(tripId: string, accommodationId: string, status: string): Promise<Trip> {
-        return this.patchChildStatus(`${tripId}/accommodations/${accommodationId}/status`, status);
+        return changeTrip(
+            `/${tripId}/accommodations/${accommodationId}/status`, 'PATCH',
+            'Failed to update status', { status });
     }
 
     async addActivity(tripId: string, activity: ActivityInput): Promise<Trip> {
@@ -518,76 +555,23 @@ class ApiTripService implements ITripService {
     }
 
     async updateActivityStatus(tripId: string, activityId: string, status: string): Promise<Trip> {
-        return this.patchChildStatus(`${tripId}/activities/${activityId}/status`, status);
+        return changeTrip(
+            `/${tripId}/activities/${activityId}/status`, 'PATCH',
+            'Failed to update status', { status });
     }
 
     async addTraveler(tripId: string, traveler: TravelerInput): Promise<Trip> {
-        return this.sendTravelerChange(
-            `${tripId}/travelers`, 'POST', 'Failed to add traveler', traveler);
+        return changeTrip(`/${tripId}/travelers`, 'POST', 'Failed to add traveler', traveler);
     }
 
     async updateTraveler(tripId: string, travelerId: string, traveler: TravelerInput): Promise<Trip> {
-        return this.sendTravelerChange(
-            `${tripId}/travelers/${travelerId}`, 'PUT', 'Failed to update traveler', traveler);
+        return changeTrip(
+            `/${tripId}/travelers/${travelerId}`, 'PUT', 'Failed to update traveler', traveler);
     }
 
     async removeTraveler(tripId: string, travelerId: string): Promise<Trip> {
-        return this.sendTravelerChange(
-            `${tripId}/travelers/${travelerId}`, 'DELETE', 'Failed to remove traveler');
-    }
-
-    private async sendTravelerChange(
-        path: string, method: string, fallback: string, traveler?: TravelerInput,
-    ): Promise<Trip> {
-        const response = await fetch(`${this.baseUrl}/${path}`, {
-            method,
-            credentials: 'include',
-            headers: { 'Content-Type': 'application/json' },
-            body: traveler && JSON.stringify(traveler),
-        });
-        if (!response.ok) {
-            // 404 trip or Traveler not found, 422 duplicate or invalid details
-            let detail = fallback;
-            try {
-                const body = await response.json();
-                if (typeof body.detail === 'string') {
-                    detail = body.detail;
-                } else if (Array.isArray(body.detail)) {
-                    // Schema errors arrive as a list; name the rejected fields.
-                    const fields = body.detail.map(
-                        (e: { loc: string[] }) => e.loc[e.loc.length - 1]);
-                    detail = `${fallback}: check the ${fields.join(', ')}`;
-                } else {
-                    detail = body.details || body.message || detail;
-                }
-            } catch {
-                // response had no JSON body; keep the default message
-            }
-            throw new Error(detail);
-        }
-        return response.json();
-    }
-
-    private async patchChildStatus(path: string, status: string): Promise<Trip> {
-        const response = await fetch(`${this.baseUrl}/${path}`, {
-            method: 'PATCH',
-            credentials: 'include',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ status }),
-        });
-        if (!response.ok) {
-            // Surface the backend's descriptive message (422 invalid transition,
-            // 404 child not found, etc.) so the caller can show it to the user.
-            let detail = 'Failed to update status';
-            try {
-                const body = await response.json();
-                detail = body.details || body.message || detail;
-            } catch {
-                // response had no JSON body; keep the default message
-            }
-            throw new Error(detail);
-        }
-        return response.json();
+        return changeTrip(
+            `/${tripId}/travelers/${travelerId}`, 'DELETE', 'Failed to remove traveler');
     }
 }
 
