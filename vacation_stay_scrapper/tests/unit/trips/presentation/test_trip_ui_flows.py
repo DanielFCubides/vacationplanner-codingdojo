@@ -424,7 +424,9 @@ def verified(ui):
     """Every login's email is verified, as it will be once sharing is on."""
     def caller() -> Caller:
         email = f"{ui.user}@example.com"
-        return Caller(user_id=ui.user, email=email, verified_email=email)
+        return Caller(
+            user_id=ui.user, name=f"Name of {ui.user}", email=email, verified_email=email
+        )
 
     app.dependency_overrides[get_caller] = caller
 
@@ -695,7 +697,8 @@ class TestOpeningATripByRole:
 
         assert response.status_code == expected, response.text
         if expected == 200:
-            assert response.json() == trip
+            # The same Trip for everyone; only what they may do with it differs.
+            assert response.json() | {"access": "owner"} == trip
 
 
 def open_the_trip(ui, trip: dict):
@@ -737,6 +740,56 @@ def test_every_route_on_a_trip_has_role_tests(ui, verified):
         (method, route.path) for route in router.routes
         for method in route.methods if "{trip_id}" in route.path
     }
+
+
+OWNER_DETAILS = {"name": "Name of user-1", "email": "user-1@example.com"}
+
+
+def forget_owner_details(repo, trip: dict):
+    """Make the Trip look like one saved before owner details were stored."""
+    saved = repo._storage[int(trip["id"])]
+    saved.owner_name = saved.owner_email = None
+
+
+class TestWhoseTripItIs:
+
+    @pytest.mark.parametrize("login, access", [
+        ("user-1", "owner"), (EDITOR, "editor"), (VIEWER, "viewer"),
+    ])
+    def test_a_response_says_who_owns_it_and_what_you_may_do(
+        self, ui, verified, login, access
+    ):
+        trip = team_trip(ui)
+        ui.as_user(login)
+
+        seen = ui.get(f"{TRIPS}/{trip['id']}").json()
+
+        assert (seen["access"], seen["owner"]) == (access, OWNER_DETAILS)
+
+    def test_a_new_trip_already_names_its_owner(self, ui, verified):
+        trip = team_trip(ui)
+
+        assert (trip["access"], trip["owner"]) == ("owner", OWNER_DETAILS)
+
+    def test_an_editors_change_keeps_the_owner_details(self, ui, verified):
+        trip = team_trip(ui)
+        ui.as_user(EDITOR)
+
+        response = rename_the_trip(ui, trip)
+
+        assert response.json()["owner"] == OWNER_DETAILS
+        assert response.json()["access"] == "editor"
+        ui.as_user(VIEWER)
+        assert ui.get(f"{TRIPS}/{trip['id']}").json()["owner"] == OWNER_DETAILS
+
+    def test_an_older_trip_has_no_owner_details_for_travelers(self, ui, verified, repo):
+        trip = team_trip(ui)
+        forget_owner_details(repo, trip)
+        ui.as_user(VIEWER)
+
+        seen = ui.get(f"{TRIPS}/{trip['id']}").json()
+
+        assert seen["owner"] == {"name": None, "email": None}
 
 
 class TestTripPlansList:
