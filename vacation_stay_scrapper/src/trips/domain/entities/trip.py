@@ -9,6 +9,7 @@ from datetime import date
 from typing import List, Optional
 
 from ..value_objects.trip_status import TripStatus
+from ..value_objects.access import Caller, TripRole
 from ..value_objects.budget import Budget, BudgetCategory
 from ..value_objects.money import Money
 from ..services.child_status_transition import (
@@ -69,6 +70,29 @@ class Trip:
         """Calculate trip duration in days"""
         return (self.end_date - self.start_date).days + 1
     
+    # Access
+
+    def role_of(self, caller: Caller) -> Optional[TripRole]:
+        """
+        The caller's role on this trip, or None if they have no access.
+
+        The Trip owner is matched by user id. Anyone else needs a verified
+        email that equals a traveler's, ignoring capitalization. Editor applies
+        only if every matching traveler is an editor, so conflicting records
+        and the old "owner" label give Viewer.
+        """
+        if caller.user_id == self.owner_id:
+            return TripRole.OWNER
+        # lower(), not casefold(): casefold equates different addresses
+        # (ß and ss), which must never grant access.
+        email = (caller.verified_email or "").strip().lower()
+        if not email:
+            return None
+        roles = {t.role for t in self.travelers if t.email.lower() == email}
+        if not roles:
+            return None
+        return TripRole.EDITOR if roles == {"editor"} else TripRole.VIEWER
+
     # Traveler management
     
     def add_traveler(self, traveler: Traveler, owner_email: Optional[str] = None):
