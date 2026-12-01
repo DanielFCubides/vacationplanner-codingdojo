@@ -15,11 +15,13 @@ from ...domain.entities.traveler import Traveler
 from ...domain.entities.activity import Activity
 from ...domain.entities.accommodation import Accommodation
 from ...domain.value_objects.trip_status import TripStatus
+from ...domain.value_objects.access import Caller, TripRole
 from ...domain.value_objects.budget import Budget, BudgetCategory
 from ...domain.value_objects.money import Money
 from ...domain.value_objects.airport import Airport
 from ..api.schemas import (
     TripResponse,
+    TripOwnerResponse,
     TripCreateRequest,
     TripUpdateRequest,
     FlightResponse,
@@ -44,18 +46,27 @@ class TripMapper:
     """Maps between Trip domain entities and API schemas"""
     
     @staticmethod
-    def to_response(trip: Trip) -> TripResponse:
+    def to_response(trip: Trip, caller: Caller) -> TripResponse:
         """
         Convert Trip entity to API response matching frontend model
         
         Args:
             trip: Trip domain entity
+            caller: Who the response is for; they must have a role on the trip
             
         Returns:
             TripResponse schema matching frontend Trip interface
         """
+        role = trip.role_of(caller)
+        # The owner's own login is the freshest source of their details.
+        own = caller if role is TripRole.OWNER else None
         return TripResponse(
             id=str(trip.id) if trip.id is not None else "",
+            access=role.value,
+            owner=TripOwnerResponse(
+                name=(own and own.name) or trip.owner_name,
+                email=(own and own.email) or trip.owner_email,
+            ),
             name=trip.name,
             destination=trip.destination,
             startDate=trip.start_date,
@@ -83,6 +94,7 @@ class TripMapper:
         request: TripCreateRequest,
         owner_id: str,
         owner_email: Optional[str] = None,
+        owner_name: Optional[str] = None,
     ) -> Trip:
         """
         Convert create request to Trip entity with nested objects.
@@ -94,6 +106,7 @@ class TripMapper:
             request: TripCreateRequest schema with optional nested objects
             owner_id: Authenticated user ID (JWT sub claim) — mandatory
             owner_email: Authenticated user's email, which no Traveler may use
+            owner_name: Authenticated user's name, shown to Travelers
 
         Returns:
             Trip domain entity with all nested objects created
@@ -132,6 +145,8 @@ class TripMapper:
         trip = Trip(
             id=None,
             owner_id=owner_id,
+            owner_name=owner_name,
+            owner_email=owner_email,
             name=request.name,
             destination=request.destination,
             start_date=request.start_date,

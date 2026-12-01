@@ -203,9 +203,17 @@ class ActivityResponse(BaseModel):
     description: str
 
 
+class TripOwnerResponse(BaseModel):
+    """How the Trip owner is shown; either may be unknown on older trips"""
+    name: Optional[str] = None
+    email: Optional[str] = None
+
+
 class TripResponse(BaseModel):
     """Trip response matching frontend Trip interface exactly"""
     id: str
+    access: Literal["owner", "editor", "viewer"]  # the caller's role
+    owner: TripOwnerResponse
     name: str
     destination: str
     start_date: date = Field(alias="startDate")

@@ -87,7 +87,7 @@ router = APIRouter(
 async def create_trip(
         request: TripCreateRequest,
         use_case: CreateTripUseCase = Depends(get_create_trip_use_case),
-        current_user: dict = Depends(get_current_user)
+        caller: Caller = Depends(get_caller)
 ) -> TripResponse:
     """
     Create a new trip
@@ -97,16 +97,17 @@ async def create_trip(
     Args:
         request: Trip creation request
         use_case: Create trip use case (injected)
-        current_user: Decoded JWT claims from the authenticated user
+        caller: The authenticated user
 
     Returns:
         Created trip details
     """
-    owner_id = current_user["sub"]
-
     try:
         trip = TripMapper.from_create_request(
-            request, owner_id=owner_id, owner_email=current_user.get("email")
+            request,
+            owner_id=caller.user_id,
+            owner_email=caller.email,
+            owner_name=caller.name,
         )
     except ValueError as e:
         raise HTTPException(
@@ -116,7 +117,7 @@ async def create_trip(
 
     created_trip = await use_case.execute(trip)
 
-    return TripMapper.to_response(created_trip)
+    return TripMapper.to_response(created_trip, caller)
 
 
 @router.get(
@@ -126,7 +127,8 @@ async def create_trip(
 )
 async def get_all_trips(
         use_case: GetAllTripsUseCase = Depends(get_get_all_trips_use_case),
-        current_user: dict = Depends(get_current_user)
+        current_user: dict = Depends(get_current_user),
+        caller: Caller = Depends(get_caller)
 ) -> TripListResponse:
     """
     Get all trips belonging to the authenticated user.
@@ -142,7 +144,7 @@ async def get_all_trips(
     trips = await use_case.execute(owner_id=owner_id)
 
     return TripListResponse(
-        trips=[TripMapper.to_response(trip) for trip in trips],
+        trips=[TripMapper.to_response(trip, caller) for trip in trips],
         total=len(trips)
     )
 
@@ -169,7 +171,7 @@ async def get_trip(
         Trip details
     """
     trip = await use_case.execute(trip_id, caller=caller)
-    return TripMapper.to_response(trip)
+    return TripMapper.to_response(trip, caller)
 
 
 @router.put(
@@ -207,7 +209,7 @@ async def update_trip(
 
     result = await use_case.execute(trip_id, updated_trip, caller=caller)
 
-    return TripMapper.to_response(result)
+    return TripMapper.to_response(result, caller)
 
 
 @router.post(
@@ -236,7 +238,7 @@ async def add_flight(
         )
     flight.status = "pending"
     result = await use_case.execute(trip_id, flight, caller=caller)
-    return TripMapper.to_response(result)
+    return TripMapper.to_response(result, caller)
 
 
 @router.put(
@@ -274,7 +276,7 @@ async def update_flight(
             detail=str(e)
         )
     result = await use_case.execute(trip_id, updated_flight, caller=caller)
-    return TripMapper.to_response(result)
+    return TripMapper.to_response(result, caller)
 
 
 @router.patch(
@@ -303,7 +305,7 @@ async def update_flight_status(
         The updated full trip
     """
     trip = await use_case.execute(trip_id, flight_id, request.status, caller=caller)
-    return TripMapper.to_response(trip)
+    return TripMapper.to_response(trip, caller)
 
 
 @router.post(
@@ -332,7 +334,7 @@ async def add_accommodation(
         )
     accommodation.status = "pending"
     result = await use_case.execute(trip_id, accommodation, caller=caller)
-    return TripMapper.to_response(result)
+    return TripMapper.to_response(result, caller)
 
 
 @router.put(
@@ -358,7 +360,7 @@ async def update_budget(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=str(e)
         )
-    return TripMapper.to_response(result)
+    return TripMapper.to_response(result, caller)
 
 
 @router.patch(
@@ -377,7 +379,7 @@ async def update_accommodation_status(
     Update the status of an accommodation within a trip. The trip owner and Editors may do so.
     """
     trip = await use_case.execute(trip_id, accommodation_id, request.status, caller=caller)
-    return TripMapper.to_response(trip)
+    return TripMapper.to_response(trip, caller)
 
 
 @router.post(
@@ -406,7 +408,7 @@ async def add_activity(
         )
     activity.status = "pending"
     result = await use_case.execute(trip_id, activity, caller=caller)
-    return TripMapper.to_response(result)
+    return TripMapper.to_response(result, caller)
 
 
 @router.patch(
@@ -425,7 +427,7 @@ async def update_activity_status(
     Update the status of an activity within a trip. The trip owner and Editors may do so.
     """
     trip = await use_case.execute(trip_id, activity_id, request.status, caller=caller)
-    return TripMapper.to_response(trip)
+    return TripMapper.to_response(trip, caller)
 
 
 @router.post(
@@ -454,7 +456,7 @@ async def add_traveler(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=str(e)
         )
-    return TripMapper.to_response(result)
+    return TripMapper.to_response(result, caller)
 
 
 @router.put(
@@ -483,7 +485,7 @@ async def update_traveler(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=str(e)
         )
-    return TripMapper.to_response(result)
+    return TripMapper.to_response(result, caller)
 
 
 @router.delete(
@@ -501,7 +503,7 @@ async def remove_traveler(
     Remove a Traveler from a trip. Owner only.
     """
     result = await use_case.execute(trip_id, traveler_id, caller=caller)
-    return TripMapper.to_response(result)
+    return TripMapper.to_response(result, caller)
 
 
 @router.delete(
@@ -561,7 +563,7 @@ async def update_trip_status(
     try:
         new_status = TripStatus.from_string(request.status)
         updated_trip = await use_case.update_status(trip_id, caller, new_status)
-        return TripMapper.to_response(updated_trip)
+        return TripMapper.to_response(updated_trip, caller)
     except EntityNotFound as e:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
