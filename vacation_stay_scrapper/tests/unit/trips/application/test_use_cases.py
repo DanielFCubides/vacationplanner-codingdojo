@@ -91,25 +91,25 @@ class TestGetTripUseCase:
 
     def test_returns_trip_when_found(self):
         trip = make_trip(trip_id=1)
-        repo = make_repo(find_by_owner=trip)
+        repo = make_repo(find_by_id=trip)
 
-        result = asyncio.run(GetTripUseCase(repo).execute("1", "user-1"))
+        result = asyncio.run(GetTripUseCase(repo).execute("1", OWNER))
 
         assert result == trip
 
     def test_raises_entity_not_found_when_trip_is_missing(self):
-        repo = make_repo(find_by_owner=None)
+        repo = make_repo(find_by_id=None)
 
         with pytest.raises(EntityNotFound):
-            asyncio.run(GetTripUseCase(repo).execute("999", "user-1"))
+            asyncio.run(GetTripUseCase(repo).execute("999", OWNER))
 
     def test_passes_correct_trip_id_to_repository(self):
         trip = make_trip(trip_id=1)
-        repo = make_repo(find_by_owner=trip)
+        repo = make_repo(find_by_id=trip)
 
-        asyncio.run(GetTripUseCase(repo).execute("1", "user-1"))
+        asyncio.run(GetTripUseCase(repo).execute("1", OWNER))
 
-        called_with = repo.find_by_owner.call_args[0][0]
+        called_with = repo.find_by_id.call_args[0][0]
         assert called_with == 1
 
 

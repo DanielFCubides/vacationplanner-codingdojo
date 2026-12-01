@@ -69,7 +69,7 @@ from ...application.use_cases.update_budget import UpdateBudgetUseCase
 from ...application.use_cases.update_accommodation_status import UpdateAccommodationStatusUseCase
 from ...application.use_cases.update_activity_status import UpdateActivityStatusUseCase
 from ...domain.value_objects.trip_status import TripStatus
-from ...domain.value_objects.access import Caller
+from ...domain.value_objects.access import Caller, TripPermission
 from ..mappers.trip_mapper import TripMapper
 
 # Create router
@@ -155,21 +155,20 @@ async def get_all_trips(
 async def get_trip(
         trip_id: str,
         use_case: GetTripUseCase = Depends(get_get_trip_use_case),
-        current_user: dict = Depends(get_current_user)
+        caller: Caller = Depends(get_caller)
 ) -> TripResponse:
     """
-    Get a trip by ID. Only returns the trip if it belongs to the authenticated user.
+    Get a trip by ID. The trip owner and its Travelers may see it.
 
     Args:
         trip_id: Trip identifier
         use_case: Get trip use case (injected)
-        current_user: Decoded JWT claims from the authenticated user
+        caller: The authenticated user
 
     Returns:
         Trip details
     """
-    owner_id = current_user["sub"]
-    trip = await use_case.execute(trip_id, owner_id=owner_id)
+    trip = await use_case.execute(trip_id, caller=caller)
     return TripMapper.to_response(trip)
 
 
@@ -183,7 +182,8 @@ async def update_trip(
         request: TripUpdateRequest,
         use_case: UpdateTripUseCase = Depends(get_update_trip_use_case),
         get_use_case: GetTripUseCase = Depends(get_get_trip_use_case),
-        current_user: dict = Depends(get_current_user)
+        current_user: dict = Depends(get_current_user),
+        caller: Caller = Depends(get_caller)
 ) -> TripResponse:
     """
     Update an existing trip. Only the owner can update their trip.
@@ -200,8 +200,10 @@ async def update_trip(
     """
     owner_id = current_user["sub"]
 
-    # Fetch existing trip scoped to owner
-    existing_trip = await get_use_case.execute(trip_id, owner_id=owner_id)
+    # Refuse anyone who may not edit before changing the loaded trip
+    existing_trip = await get_use_case.execute(
+        trip_id, caller=caller, permission=TripPermission.EDIT
+    )
 
     # Apply changes from request onto the existing entity
     updated_trip = TripMapper.update_from_request(existing_trip, request)
@@ -252,7 +254,8 @@ async def update_flight(
         request: FlightUpdateRequest,
         use_case: UpdateFlightUseCase = Depends(get_update_flight_use_case),
         get_use_case: GetTripUseCase = Depends(get_get_trip_use_case),
-        current_user: dict = Depends(get_current_user)
+        current_user: dict = Depends(get_current_user),
+        caller: Caller = Depends(get_caller)
 ) -> TripResponse:
     """
     Update a single flight within a trip by its stable ID. Only the trip
@@ -260,7 +263,9 @@ async def update_flight(
     """
     owner_id = current_user["sub"]
 
-    trip = await get_use_case.execute(trip_id, owner_id=owner_id)
+    trip = await get_use_case.execute(
+        trip_id, caller=caller, permission=TripPermission.EDIT
+    )
     flight = next((f for f in trip.flights if f.id == flight_id), None)
     if flight is None:
         raise HTTPException(
