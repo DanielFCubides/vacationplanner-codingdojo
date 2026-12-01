@@ -2,9 +2,12 @@ import React, {useEffect, useState} from 'react';
 import {useNavigate} from 'react-router-dom';
 import {tripService} from '../services/TripService';
 import {parseDate} from '../utils/formatDate';
+import {useAuth} from '../hooks/useAuth';
+import {teamSize} from '../utils/team.ts';
 
 const TripPlansList = () => {
     const navigate = useNavigate();
+    const {user} = useAuth();
     const [trips, setTrips] = useState([]);
     const [loading, setLoading] = useState(true);
     const [error, setError] = useState(null);
@@ -150,7 +153,7 @@ const TripPlansList = () => {
                             <div className="flex items-center gap-4 text-sm text-gray-600">
                                 <div className="flex items-center gap-1">
                                     <span>👥</span>
-                                    <span>{trip.travelers.length}</span>
+                                    <span>{teamSize(trip.travelers, user)}</span>
                                 </div>
                                 <div className="flex items-center gap-1">
                                     <span>✈️</span>

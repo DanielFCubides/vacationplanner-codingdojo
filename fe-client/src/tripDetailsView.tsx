@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { Trip, FlightInput, AccommodationInput, ActivityInput, BudgetInput } from "./Models.ts";
+import { Trip, FlightInput, AccommodationInput, ActivityInput, BudgetInput, TravelerInput } from "./Models.ts";
 import TripDetailOverview from "./TripDetailOverview.tsx";
 import TripFlightsOverview from "./components/flightsOverview.tsx";
 import StayOverview from "./components/StaysOverview.tsx";
@@ -144,6 +144,37 @@ const TripDetailsView = () => {
         }
     };
 
+    // Show the server's Trip after a Team change, or surface why it failed.
+    const applyTeamChange = async (change: () => Promise<Trip>, fallback: string) => {
+        try {
+            setTrip(await change());
+        } catch (err) {
+            setToast({
+                message: err instanceof Error ? err.message : fallback,
+                type: 'error',
+            });
+            throw err;
+        }
+    };
+
+    const handleTravelerAdd = async (traveler: TravelerInput) => {
+        if (!trip) return;
+        await applyTeamChange(
+            () => tripService.addTraveler(trip.id, traveler), 'Failed to add traveler');
+    };
+
+    const handleTravelerUpdate = async (travelerId: string, traveler: TravelerInput) => {
+        if (!trip) return;
+        await applyTeamChange(
+            () => tripService.updateTraveler(trip.id, travelerId, traveler), 'Failed to update traveler');
+    };
+
+    const handleTravelerRemove = async (travelerId: string) => {
+        if (!trip) return;
+        await applyTeamChange(
+            () => tripService.removeTraveler(trip.id, travelerId), 'Failed to remove traveler');
+    };
+
     const handleBudgetUpdate = async (budget: BudgetInput) => {
         if (!trip) return;
         try {
@@ -263,7 +294,12 @@ const TripDetailsView = () => {
                 return <BudgetOverview trip={trip} onBudgetUpdate={handleBudgetUpdate} />;
 
             case 'team':
-                return <TravellersOverview trip={trip} />;
+                return <TravellersOverview
+                    trip={trip}
+                    onTravelerAdd={handleTravelerAdd}
+                    onTravelerUpdate={handleTravelerUpdate}
+                    onTravelerRemove={handleTravelerRemove}
+                />;
 
             default:
                 return null;
