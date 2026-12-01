@@ -578,9 +578,25 @@ def edit_the_budget(ui, trip: dict):
     return put_budget(ui, trip["id"])
 
 
+def edit_a_flight(ui, trip: dict):
+    flight = trip["flights"][0]["id"]
+    return ui.put(
+        f"{TRIPS}/{trip['id']}/flights/{flight}", json=flight_form_body(airline="KLM")
+    )
+
+
+def rename_the_trip(ui, trip: dict):
+    return ui.put(f"{TRIPS}/{trip['id']}", json={"name": "Renamed"})
+
+
+def confirm_the_trip(ui, trip: dict):
+    return ui.patch(f"{TRIPS}/{trip['id']}/status", json={"status": "confirmed"})
+
+
 # Every action an Editor may take, with the status it succeeds with.
 EDIT_ACTIONS = [(add_a_flight, 201), (add_a_stay, 201), (add_an_activity, 201), (confirm_a_flight, 200), (confirm_a_stay, 200),
-                (book_an_activity, 200), (edit_the_budget, 200)]
+                (book_an_activity, 200), (edit_the_budget, 200),
+                (edit_a_flight, 200), (rename_the_trip, 200), (confirm_the_trip, 200)]
 
 
 def trip_view(ui, trip_id: str) -> dict:
