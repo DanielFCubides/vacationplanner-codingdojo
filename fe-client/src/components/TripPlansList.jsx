@@ -85,7 +85,10 @@ const TripPlansList = () => {
                 <h2 className="text-xl font-semibold text-gray-800 mb-4">My Trip Plans</h2>
                 <div className="text-center py-12">
                     <p className="text-gray-600 mb-4">No trips planned yet</p>
-                    <button className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                    <button
+                        onClick={() => navigate('/trips/new')}
+                        className="px-4 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700"
+                    >
                         Plan Your First Trip
                     </button>
                 </div>
