@@ -3,12 +3,12 @@ import { useNavigate } from 'react-router-dom';
 import { tripService } from '../services/TripService';
 import { useAuth } from '../hooks/useAuth';
 import { nightsBetween, toLocalDateString } from '../utils/formatDate';
-import { initialsFor, isValidEmail, sameEmail } from '../utils/team.ts';
+import { initialsFor } from '../utils/team.ts';
+import { NewTripForm, filledFlights, findProblem, hasActivity, hasStay } from '../utils/newTripChecks.ts';
 
 // Import step components
 import OverviewStep from './wizard-steps/OverviewStep';
 import FlightsStep, { emptyFlight } from './wizard-steps/FlightsStep';
-import { isValidIata } from './wizard-steps/FlightForm';
 import StaysStep from './wizard-steps/StaysStep';
 import ActivitiesStep from './wizard-steps/ActivitiesStep';
 import BudgetStep from './wizard-steps/BudgetStep';
@@ -28,7 +28,7 @@ const NewTripWizard = () => {
     const navigate = useNavigate();
     const { user } = useAuth();
     const [currentStep, setCurrentStep] = useState(0);
-    const [formData, setFormData] = useState({
+    const [formData, setFormData] = useState<NewTripForm>({
         overview: {
             name: '',
             destination: '',
@@ -91,44 +91,19 @@ const NewTripWizard = () => {
         }
     };
 
-    // Explain what stops the save and go back to the step that fixes it.
-    const showProblem = (stepId: string, message: string) => {
-        alert(message);
-        setCurrentStep(STEPS.findIndex(s => s.id === stepId));
-    };
-
     // Save trip
     const handleSaveTrip = async () => {
-        // Guard: any flight being submitted must carry valid 3-letter IATA
-        // airport codes, otherwise the backend rejects the request (max_length=3).
-        const flightsToSubmit = formData.flights.filter(f => f.airline || f.flightNumber);
-        const hasInvalidAirport = flightsToSubmit.some(
-            f => !isValidIata(f.departureAirport) || !isValidIata(f.arrivalAirport)
-        );
-        if (hasInvalidAirport) {
-            showProblem('flights', 'Please enter a valid 3-letter airport code (e.g., JFK) for each flight.');
-            return;
-        }
-
-        // Guard: a Traveler needs both a name and a usable email, or neither.
-        const travelerName = formData.team.name.trim();
-        const travelerEmail = formData.team.email.trim();
-        let travelerProblem = '';
-        if (!!travelerName !== !!travelerEmail) {
-            travelerProblem = "Please fill in both the traveler's name and email, or leave both empty.";
-        } else if (travelerEmail && !isValidEmail(travelerEmail)) {
-            travelerProblem = "Please enter a valid email for the traveler.";
-        } else if (sameEmail(travelerEmail, user?.email)) {
-            travelerProblem = "That is your own email. You're already on the Team as Trip owner.";
-        }
-        if (travelerProblem) {
-            showProblem('team', travelerProblem);
+        // Say what would stop the save and go back to the step that fixes it.
+        const problem = findProblem(formData, user?.email);
+        if (problem) {
+            alert(problem.message);
+            setCurrentStep(STEPS.findIndex(s => s.id === problem.stepId));
             return;
         }
 
         try {
             // Date inputs already give YYYY-MM-DD, which the backend expects;
-            // an empty one means today.
+            // an empty Trip or activity date means today.
             const dateOrToday = (d: string): string => d || toLocalDateString();
 
             // Parse budget value
@@ -137,7 +112,7 @@ const NewTripWizard = () => {
                 : 0;
             
             // Create flights array from all filled-in flight entries
-            const flights = flightsToSubmit
+            const flights = filledFlights(formData)
                 .map((f, i) => ({
                     id: `flight_${Date.now()}_${i}`,
                     airline: f.airline,
@@ -145,12 +120,12 @@ const NewTripWizard = () => {
                     departure: {
                         airport: f.departureAirport,
                         city: f.departureAirport,
-                        time: f.departureTime ? new Date(f.departureTime) : new Date(),
+                        time: new Date(f.departureTime),
                     },
                     arrival: {
                         airport: f.arrivalAirport,
                         city: f.arrivalAirport,
-                        time: f.arrivalTime ? new Date(f.arrivalTime) : new Date(),
+                        time: new Date(f.arrivalTime),
                     },
                     duration: '1',
                     stops: 0,
@@ -161,24 +136,19 @@ const NewTripWizard = () => {
             
             // Create accommodations array if accommodation data exists
             const accommodations = [];
-            if (formData.stays.name || formData.stays.type) {
-                const pricePerNight = formData.stays.pricePerNight 
-                    ? parseFloat(formData.stays.pricePerNight) 
-                    : 0;
-                
-                // Without both dates, the total is for one night.
+            if (hasStay(formData)) {
                 const { checkIn, checkOut } = formData.stays;
-                const nights = checkIn && checkOut ? nightsBetween(checkIn, checkOut) : 1;
+                const pricePerNight = parseFloat(formData.stays.pricePerNight);
                 
                 accommodations.push({
                     id: `accommodation_${Date.now()}`,
                     name: formData.stays.name,
                     type: (formData.stays.type || 'hotel') as 'hotel' | 'airbnb' | 'hostel' | 'resort',
                     image: '',
-                    checkIn: dateOrToday(checkIn),
-                    checkOut: dateOrToday(checkOut),
+                    checkIn,
+                    checkOut,
                     pricePerNight: pricePerNight,
-                    totalPrice: pricePerNight * nights,
+                    totalPrice: pricePerNight * nightsBetween(checkIn, checkOut),
                     rating: 0,
                     amenities: [],
                     status: 'pending' as const,
@@ -187,7 +157,7 @@ const NewTripWizard = () => {
             
             // Create activities array if activity data exists
             const activities = [];
-            if (formData.activities.name || formData.activities.category) {
+            if (hasActivity(formData)) {
                 const activityCost = formData.activities.cost 
                     ? parseFloat(formData.activities.cost) 
                     : 0;
@@ -204,12 +174,13 @@ const NewTripWizard = () => {
             }
             
             // Create travelers array if traveler data exists
+            const travelerName = formData.team.name.trim();
             const travelers = [];
             if (travelerName) {
                 travelers.push({
                     id: `traveler_${Date.now()}`,
                     name: travelerName,
-                    email: travelerEmail,
+                    email: formData.team.email.trim(),
                     role: (formData.team.role || 'viewer') as 'editor' | 'viewer',
                     avatar: initialsFor(travelerName),
                 });
@@ -217,8 +188,8 @@ const NewTripWizard = () => {
             
             // Prepare trip data for the service
             const tripData = {
-                name: formData.overview.name || 'Untitled Trip',
-                destination: formData.overview.destination || 'TBD',
+                name: formData.overview.name.trim() || 'Untitled Trip',
+                destination: formData.overview.destination.trim() || 'TBD',
                 startDate: dateOrToday(formData.overview.startDate),
                 endDate: dateOrToday(formData.overview.endDate),
                 status: 'planning' as const,
