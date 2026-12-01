@@ -520,6 +520,30 @@ class TestAddingAndEditingTravelersByRole:
         assert travelers_of(ui, trip["id"]) == trip["travelers"]
 
 
+class TestDeletingATripByRole:
+
+    def test_the_trip_owner_may(self, ui, verified):
+        trip = team_trip(ui)
+
+        response = ui.delete(f"{TRIPS}/{trip['id']}")
+
+        assert response.status_code == 200, response.text
+        assert ui.get(f"{TRIPS}/{trip['id']}").status_code == 404
+
+    @pytest.mark.parametrize("login, expected", [
+        (EDITOR, 403), (VIEWER, 403), (STRANGER, 404),
+    ])
+    def test_nobody_else_may_and_the_trip_survives(self, ui, verified, login, expected):
+        trip = team_trip(ui)
+        ui.as_user(login)
+
+        response = ui.delete(f"{TRIPS}/{trip['id']}")
+
+        assert response.status_code == expected, response.text
+        ui.as_user("user-1")
+        assert ui.get(f"{TRIPS}/{trip['id']}").json() == trip
+
+
 class TestTripPlansList:
 
     def test_lists_only_the_callers_trips(self, ui):
