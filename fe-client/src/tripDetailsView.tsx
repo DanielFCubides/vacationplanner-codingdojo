@@ -166,19 +166,22 @@ const TripDetailsView = () => {
 
     useEffect(() => {
         setLoadFailed(false);
-        const timer = setTimeout(async () => {
-            if (tripId) {
-                // A removed Traveler opening an old link ends up here too.
-                const fetchedTrip = await tripService.getTripById(tripId).catch(() => null);
-                if (fetchedTrip) {
-                    setTrip(fetchedTrip);
-                } else {
-                    setLoadFailed(true);
-                }
+        if (!tripId) return;
+        // A response for a Trip the user has already left is ignored.
+        let stale = false;
+        // A removed Traveler opening an old link ends up here too.
+        tripService.getTripById(tripId).catch(() => null).then((fetchedTrip) => {
+            if (stale) return;
+            if (fetchedTrip) {
+                setTrip(fetchedTrip);
+            } else {
+                setLoadFailed(true);
             }
-        }, 500);
+        });
 
-        return () => clearTimeout(timer);
+        return () => {
+            stale = true;
+        };
     }, [tripId]);
 
     // Auto-dismiss the toast after a few seconds.
