@@ -71,17 +71,25 @@ class Trip:
     
     # Traveler management
     
-    def add_traveler(self, traveler: Traveler):
+    def add_traveler(self, traveler: Traveler, owner_email: Optional[str] = None):
         """
         Add a traveler to the trip.
 
         Raises:
-            ValueError: the email is already used on this trip (ignoring case)
+            ValueError: the email belongs to the Trip owner or to another
+                traveler on this trip (ignoring case)
         """
-        email = traveler.email.casefold()
-        if any(t.email.casefold() == email for t in self.travelers):
-            raise ValueError(f"Traveler {traveler.email} already added")
+        self._ensure_email_available(traveler.email, owner_email)
         self.travelers.append(traveler)
+
+    def _ensure_email_available(self, email: str, owner_email: Optional[str]):
+        wanted = email.casefold()
+        if owner_email and wanted == owner_email.strip().casefold():
+            raise ValueError(
+                f"{email} is the Trip owner's email; you are already on the Team"
+            )
+        if any(t.email.casefold() == wanted for t in self.travelers):
+            raise ValueError(f"Traveler {email} already added")
     
     def remove_traveler(self, traveler_id: str):
         """Remove a traveler from the trip"""
