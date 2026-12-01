@@ -11,6 +11,7 @@ from src.shared.infrastructure.auth.dependencies import get_current_user
 from src.trips.domain.entities.traveler import Traveler
 from src.trips.domain.value_objects.access import Caller
 from src.trips.presentation.api.dependencies import get_caller
+from src.trips.presentation.api.routes import router
 
 from .conftest import (
     accommodation_form_body,
@@ -705,6 +706,33 @@ class TestOpeningATripByRole:
         assert response.status_code == expected, response.text
         if expected == 200:
             assert response.json() == trip
+
+
+def open_the_trip(ui, trip: dict):
+    return ui.get(f"{TRIPS}/{trip['id']}")
+
+
+def delete_the_trip(ui, trip: dict):
+    return ui.delete(f"{TRIPS}/{trip['id']}")
+
+
+def test_every_route_on_a_trip_has_role_tests(ui, verified):
+    """A new route under a Trip fails here until it joins the role tests above."""
+    actions = [action for action, _ in EDIT_ACTIONS] + [
+        open_the_trip, delete_the_trip, add_someone, promote_the_viewer, remove_target,
+    ]
+    exercised = set()
+    for action in actions:
+        request = action(ui, team_trip(ui)).request
+        exercised |= {
+            (request.method, route.path) for route in router.routes
+            if request.method in route.methods and route.path_regex.match(request.url.path)
+        }
+
+    assert exercised == {
+        (method, route.path) for route in router.routes
+        for method in route.methods if "{trip_id}" in route.path
+    }
 
 
 class TestTripPlansList:
