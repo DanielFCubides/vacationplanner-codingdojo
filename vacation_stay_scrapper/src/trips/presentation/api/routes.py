@@ -222,15 +222,13 @@ async def add_flight(
         trip_id: str,
         request: FlightCreateRequest,
         use_case: AddFlightUseCase = Depends(get_add_flight_use_case),
-        current_user: dict = Depends(get_current_user)
+        caller: Caller = Depends(get_caller)
 ) -> TripResponse:
     """
-    Add a single flight to a trip. Only the trip owner may do so. New
+    Add a single flight to a trip. The trip owner and Editors may do so. New
     flights always start as pending; status changes go through the
     flight status endpoint.
     """
-    owner_id = current_user["sub"]
-
     try:
         flight = TripMapper._flight_from_request(request)
     except ValueError as e:
@@ -239,7 +237,7 @@ async def add_flight(
             detail=str(e)
         )
     flight.status = "pending"
-    result = await use_case.execute(trip_id, flight, owner_id=owner_id)
+    result = await use_case.execute(trip_id, flight, caller=caller)
     return TripMapper.to_response(result)
 
 
