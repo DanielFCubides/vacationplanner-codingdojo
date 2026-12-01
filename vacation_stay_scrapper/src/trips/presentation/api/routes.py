@@ -201,8 +201,14 @@ async def update_trip(
         trip_id, caller=caller, permission=TripPermission.EDIT
     )
 
-    # Apply changes from request onto the existing entity
-    updated_trip = TripMapper.update_from_request(existing_trip, request)
+    # Apply changes from request onto a copy of the existing entity
+    try:
+        updated_trip = TripMapper.update_from_request(existing_trip, request)
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(e)
+        )
 
     result = await use_case.execute(trip_id, updated_trip, caller=caller)
 

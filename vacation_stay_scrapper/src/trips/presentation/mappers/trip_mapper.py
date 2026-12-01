@@ -5,6 +5,7 @@ Convert between domain entities and API schemas.
 Ensures compatibility with frontend Models.ts
 Supports creating trips with nested objects (flights, accommodations, etc.)
 """
+from copy import copy
 from datetime import date as date_type
 from typing import List, Optional, Tuple
 from uuid import uuid4
@@ -175,8 +176,13 @@ class TripMapper:
             request: TripUpdateRequest schema
             
         Returns:
-            Updated trip entity
+            An updated copy; the given trip is left as it was
+
+        Raises:
+            ValueError: the changes would make the trip invalid
         """
+        trip = copy(trip)
+
         # Update basic fields
         if request.name is not None:
             trip.name = request.name
@@ -208,6 +214,8 @@ class TripMapper:
         if request.budget is not None:
             trip.budget = TripMapper._budget_from_request(request.budget)
         
+        # Checked once all changes are in, so both dates can move together.
+        trip.validate()
         trip.updated_at = date_type.today()
         return trip
     

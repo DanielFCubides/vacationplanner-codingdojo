@@ -934,6 +934,41 @@ class TestOwnerDetailsOnOlderTrips:
         }
 
 
+class TestWholeTripUpdateValidation:
+    """An invalid Trip saved here couldn't be loaded again, by anyone on the Team."""
+
+    @pytest.mark.parametrize("changes", [
+        {"endDate": "2000-01-01"},
+        {"destination": ""},
+        {"destination": "   "},
+        {"name": "   "},
+        {"name": "Renamed", "startDate": "2027-01-01"},
+        {"flights": [flight_form_body(
+            arrival={"airport": "CDG", "city": "Paris", "time": "2026-09-19T10:00:00.000Z"}
+        )]},
+    ])
+    def test_invalid_changes_are_rejected_and_nothing_changes(self, ui, verified, changes):
+        trip = team_trip(ui)
+        ui.as_user(EDITOR)
+
+        response = ui.put(f"{TRIPS}/{trip['id']}", json=changes)
+
+        assert response.status_code == 422, response.text
+        assert trip_view(ui, trip["id"]) == trip
+
+    def test_dates_can_move_together(self, ui, verified):
+        trip = team_trip(ui)
+        ui.as_user(EDITOR)
+
+        response = ui.put(
+            f"{TRIPS}/{trip['id']}",
+            json={"startDate": "2027-03-01", "endDate": "2027-03-05"},
+        )
+
+        assert response.status_code == 200, response.text
+        assert trip_view(ui, trip["id"])["endDate"] == "2027-03-05"
+
+
 class TestTripPlansList:
 
     def test_lists_only_the_callers_trips(self, ui):
