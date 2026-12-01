@@ -6,7 +6,7 @@ Ensures compatibility with frontend Models.ts
 Supports creating trips with nested objects (flights, accommodations, etc.)
 """
 from datetime import date as date_type
-from typing import List, Tuple
+from typing import List, Optional, Tuple
 from uuid import uuid4
 
 from ...domain.entities.trip import Trip
@@ -79,7 +79,11 @@ class TripMapper:
         )
     
     @staticmethod
-    def from_create_request(request: TripCreateRequest, owner_id: str) -> Trip:
+    def from_create_request(
+        request: TripCreateRequest,
+        owner_id: str,
+        owner_email: Optional[str] = None,
+    ) -> Trip:
         """
         Convert create request to Trip entity with nested objects.
 
@@ -89,6 +93,7 @@ class TripMapper:
         Args:
             request: TripCreateRequest schema with optional nested objects
             owner_id: Authenticated user ID (JWT sub claim) — mandatory
+            owner_email: Authenticated user's email, which no Traveler may use
 
         Returns:
             Trip domain entity with all nested objects created
@@ -141,7 +146,7 @@ class TripMapper:
 
         # Added through the aggregate so the Team rules apply on creation too.
         for traveler in travelers:
-            trip.add_traveler(traveler)
+            trip.add_traveler(traveler, owner_email=owner_email)
 
         return trip
     

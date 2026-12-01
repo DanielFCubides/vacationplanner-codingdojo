@@ -96,7 +96,9 @@ async def create_trip(
     owner_id = current_user["sub"]
 
     try:
-        trip = TripMapper.from_create_request(request, owner_id=owner_id)
+        trip = TripMapper.from_create_request(
+            request, owner_id=owner_id, owner_email=current_user.get("email")
+        )
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
