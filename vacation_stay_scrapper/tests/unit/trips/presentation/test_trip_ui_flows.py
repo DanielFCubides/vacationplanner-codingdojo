@@ -8,6 +8,7 @@ import pytest
 
 from main import app
 from src.shared.infrastructure.auth.dependencies import get_current_user
+from src.trips.domain.entities.traveler import Traveler
 
 from .conftest import (
     accommodation_form_body,
@@ -226,6 +227,88 @@ class TestTeamTab:
 
         add_traveler(ui, first["id"])
         add_traveler(ui, second["id"])
+
+    def test_edited_traveler_keeps_its_id_and_gets_new_initials(self, ui):
+        trip = create_trip(ui)
+        sam = add_traveler(ui, trip["id"])
+        ana = add_traveler(ui, trip["id"], name="Ana Gomez", email="ana@example.com")
+
+        response = ui.put(
+            f"{TRIPS}/{trip['id']}/travelers/{sam['id']}",
+            json=team_form_body(name="Maria Cruz", email="maria@example.com", role="editor"),
+        )
+
+        assert response.status_code == 200, response.text
+        saved = {t["id"]: t for t in travelers_of(ui, trip["id"])}
+        assert saved[sam["id"]] == {
+            "id": sam["id"], "name": "Maria Cruz", "email": "maria@example.com",
+            "role": "editor", "avatar": "MC",
+        }
+        assert saved[ana["id"]] == ana
+
+    def edit(self, ui, trip_id, traveler_id, **overrides):
+        return ui.put(
+            f"{TRIPS}/{trip_id}/travelers/{traveler_id}",
+            json=team_form_body(**overrides),
+        )
+
+    def test_only_the_capitalization_of_an_email_can_be_changed(self, ui):
+        trip = create_trip(ui)
+        sam = add_traveler(ui, trip["id"])
+
+        response = self.edit(ui, trip["id"], sam["id"], email="Sam@Example.com")
+
+        assert response.status_code == 200, response.text
+        assert travelers_of(ui, trip["id"])[0]["email"] == "Sam@Example.com"
+
+    @pytest.mark.parametrize("overrides", [
+        {"email": " ANA@example.com "},
+        {"email": "User-1@example.com"},
+        {"name": "   "},
+        {"email": "not-an-email"},
+        {"role": "owner"},
+    ])
+    def test_rejected_edit_leaves_the_traveler_unchanged(self, ui, overrides):
+        trip = create_trip(ui)
+        sam = add_traveler(ui, trip["id"])
+        add_traveler(ui, trip["id"], name="Ana Gomez", email="ana@example.com")
+
+        response = self.edit(ui, trip["id"], sam["id"], **overrides)
+
+        assert response.status_code == 422
+        assert travelers_of(ui, trip["id"])[0] == sam
+
+    def test_travelers_already_sharing_an_email_can_still_be_edited(self, ui, repo):
+        trip = create_trip(ui)
+        repo._storage[int(trip["id"])].travelers = [
+            Traveler(id="old-1", name="Sam", email="sam@example.com"),
+            Traveler(id="old-2", name="Sam Again", email="SAM@example.com"),
+        ]
+
+        response = self.edit(ui, trip["id"], "old-2", name="Samantha Lee")
+
+        assert response.status_code == 200, response.text
+        assert travelers_of(ui, trip["id"])[1]["name"] == "Samantha Lee"
+
+    def test_old_owner_label_is_shown_until_the_traveler_is_edited(self, ui, repo):
+        trip = create_trip(ui)
+        repo._storage[int(trip["id"])].travelers = [
+            Traveler(id="old-1", name="Sam Lee", email="sam@example.com", role="owner")
+        ]
+        assert travelers_of(ui, trip["id"])[0]["role"] == "owner"
+
+        response = self.edit(ui, trip["id"], "old-1", role="editor")
+
+        assert response.status_code == 200, response.text
+        assert travelers_of(ui, trip["id"])[0]["role"] == "editor"
+
+    def test_editing_a_missing_traveler_returns_404(self, ui):
+        trip = create_trip(ui)
+
+        response = self.edit(ui, trip["id"], "nope")
+
+        assert response.status_code == 404
+        assert travelers_of(ui, trip["id"]) == []
 
 
 class TestTripPlansList:
