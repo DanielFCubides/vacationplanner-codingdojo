@@ -20,8 +20,7 @@ const TripPlansList = () => {
         try {
             setLoading(true);
             setError(null);
-            const {trips} = await tripService.getAllTrips();
-            setTrips(trips);
+            setTrips(await tripService.getAllTrips());
         } catch (err) {
             console.error('Failed to load trips:', err);
             setError('Failed to load trips. Please try again.');

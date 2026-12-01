@@ -8,7 +8,6 @@ import { BACKEND_URL } from "../config/constants.js";
 // ============================================
 
 export interface ITripService {
-    serviceName?: string;
     getAllTrips(): Promise<Trip[]>;
 
     getTripById(id: string): Promise<Trip | null>;
@@ -49,7 +48,6 @@ export interface ITripService {
 // ============================================
 
 class SimpleTripService implements ITripService {
-    public readonly serviceName = "trips";
     private trips: Trip[] = [];
 
     /**
@@ -344,56 +342,29 @@ const changeTrip = async (
 };
 
 class ApiTripService implements ITripService {
-    public readonly serviceName = "vacation-planner";
-    private baseUrl: string;
-    private host: string;
-    private path: string;
-
-    constructor() {
-        this.host = BACKEND_URL;
-        this.path = `api/trips`
-        this.baseUrl = `${this.host}/${this.serviceName}/${this.path}`
-    }
-
     async getAllTrips(): Promise<Trip[]> {
-        const response = await fetch(this.baseUrl, {
-            method: 'GET',
-            credentials: 'include',
-        });
+        const response = await request('');
         if (!response.ok) throw new Error('Failed to fetch trips');
-        return response.json();
+        // The API wraps the list: { trips, total }.
+        const { trips } = await response.json();
+        return trips;
     }
 
     async getTripById(id: string): Promise<Trip | null> {
-        const response = await fetch(`${this.baseUrl}/${id}`, {
-            method: 'GET',
-            credentials: 'include',
-        });
+        const response = await request(`/${id}`);
         if (response.status === 404) return null;
         if (!response.ok) throw new Error('Failed to fetch trip');
         return response.json();
     }
 
     async createTrip(tripData: Partial<Trip>): Promise<Trip> {
-        // Note: owner_id is never sent in the request body.
-        // The backend derives it automatically from the session cookie.
-        const response = await fetch(this.baseUrl, {
-            method: 'POST',
-            credentials: 'include',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(tripData),
-        });
+        const response = await request('', 'POST', tripData);
         if (!response.ok) throw new Error('Failed to create trip');
         return response.json();
     }
 
     async updateTrip(id: string, updates: Partial<Trip>): Promise<Trip> {
-        const response = await fetch(`${this.baseUrl}/${id}`, {
-            method: 'PUT',
-            credentials: 'include',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(updates),
-        });
+        const response = await request(`/${id}`, 'PUT', updates);
         if (!response.ok) throw new Error('Failed to update trip');
         return response.json();
     }
@@ -403,10 +374,7 @@ class ApiTripService implements ITripService {
     }
 
     async deleteTrip(id: string): Promise<boolean> {
-        const response = await fetch(`${this.baseUrl}/${id}`, {
-            method: 'DELETE',
-            credentials: 'include',
-        });
+        const response = await request(`/${id}`, 'DELETE');
         return response.ok;
     }
 
