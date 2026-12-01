@@ -560,8 +560,12 @@ def add_an_activity(ui, trip: dict):
     return ui.post(f"{TRIPS}/{trip['id']}/activities", json=body)
 
 
+def confirm_a_flight(ui, trip: dict):
+    return set_status(ui, trip["id"], "flights", trip["flights"][0]["id"], "confirmed")
+
+
 # Every action an Editor may take, with the status it succeeds with.
-EDIT_ACTIONS = [(add_a_flight, 201), (add_a_stay, 201), (add_an_activity, 201)]
+EDIT_ACTIONS = [(add_a_flight, 201), (add_a_stay, 201), (add_an_activity, 201), (confirm_a_flight, 200)]
 
 
 def trip_view(ui, trip_id: str) -> dict:
