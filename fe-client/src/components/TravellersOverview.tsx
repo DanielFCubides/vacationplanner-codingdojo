@@ -3,6 +3,7 @@ import type {Trip, Traveler, TravelerInput} from "../Models.ts";
 import {useAuth} from "../hooks/useAuth.js";
 import {buildTeam, sameEmail} from "../utils/team.ts";
 import TripTravelerForm from "./TripTravelerForm.tsx";
+import {useSaveAction} from "../hooks/useSaveAction.ts";
 
 interface Props {
     trip: Trip;
@@ -46,27 +47,18 @@ const TravellersOverview = ({trip, onTravelerAdd, onTravelerUpdate, onTravelerRe
     const roleText = (role: Traveler["role"]) =>
         role === "owner" ? "Owner (view only)" : role.charAt(0).toUpperCase() + role.slice(1);
     const [action, setAction] = useState<Action>(null);
-    const [saving, setSaving] = useState(false);
-    const [error, setError] = useState<string | null>(null);
+    const {saving, error, clearError, run} = useSaveAction();
 
     const open = (next: Action) => {
         setAction(next);
-        setError(null);
+        clearError();
     };
 
     // Close the open row on success; keep it, with what was typed, on failure.
-    const run = async (change: () => Promise<void>) => {
-        setSaving(true);
-        setError(null);
-        try {
-            await change();
-            setAction(null);
-        } catch (err) {
-            setError(err instanceof Error ? err.message : "Failed to save the Team");
-        } finally {
-            setSaving(false);
-        }
-    };
+    const save = (change: () => Promise<void>) => run(async () => {
+        await change();
+        setAction(null);
+    }, "Failed to save the Team");
 
     const addButton = (
         <button type="button" onClick={() => open({type: "add"})} disabled={saving}
@@ -83,7 +75,7 @@ const TravellersOverview = ({trip, onTravelerAdd, onTravelerUpdate, onTravelerRe
                         traveler={traveler}
                         saving={saving}
                         error={error}
-                        onSave={(values) => run(() => onTravelerUpdate(traveler.id, values))}
+                        onSave={(values) => save(() => onTravelerUpdate(traveler.id, values))}
                         onCancel={() => open(null)}
                     />
                 </div>
@@ -102,7 +94,7 @@ const TravellersOverview = ({trip, onTravelerAdd, onTravelerUpdate, onTravelerRe
                             <span className="text-sm text-gray-700">Remove {traveler.name}?</span>
                             <button type="button" disabled={saving}
                                     className={`${linkClass} text-red-600 hover:text-red-800`}
-                                    onClick={() => run(() => onTravelerRemove(traveler.id))}>
+                                    onClick={() => save(() => onTravelerRemove(traveler.id))}>
                                 {saving ? "Removing…" : "Confirm"}
                             </button>
                             <button type="button" disabled={saving} onClick={() => open(null)}
@@ -160,7 +152,7 @@ const TravellersOverview = ({trip, onTravelerAdd, onTravelerUpdate, onTravelerRe
                         <TripTravelerForm
                             saving={saving}
                             error={error}
-                            onSave={(values) => run(() => onTravelerAdd(values))}
+                            onSave={(values) => save(() => onTravelerAdd(values))}
                             onCancel={() => open(null)}
                         />
                     </div>
