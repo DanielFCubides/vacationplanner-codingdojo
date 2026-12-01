@@ -544,6 +544,106 @@ class TestDeletingATripByRole:
         assert ui.get(f"{TRIPS}/{trip['id']}").json() == trip
 
 
+def add_a_flight(ui, trip_id: str):
+    return ui.post(f"{TRIPS}/{trip_id}/flights", json=flight_form_body())
+
+
+# Every action an Editor may take, with the status it succeeds with.
+EDIT_ACTIONS = [(add_a_flight, 201)]
+
+
+def trip_view(ui, trip_id: str) -> dict:
+    """The Trip as its owner sees it."""
+    ui.as_user("user-1")
+    return ui.get(f"{TRIPS}/{trip_id}").json()
+
+
+class TestChangingThePlanByRole:
+
+    @pytest.mark.parametrize("action, success", EDIT_ACTIONS)
+    @pytest.mark.parametrize("login", ["user-1", EDITOR])
+    def test_the_owner_and_editors_may(self, ui, verified, action, success, login):
+        trip = team_trip(ui)
+        ui.as_user(login)
+
+        response = action(ui, trip["id"])
+
+        assert response.status_code == success, response.text
+        assert trip_view(ui, trip["id"]) != trip
+
+    @pytest.mark.parametrize("action, success", EDIT_ACTIONS)
+    @pytest.mark.parametrize("login, expected", [(VIEWER, 403), (STRANGER, 404)])
+    def test_others_may_not_and_nothing_changes(
+        self, ui, verified, action, success, login, expected
+    ):
+        trip = team_trip(ui)
+        ui.as_user(login)
+
+        response = action(ui, trip["id"])
+
+        assert response.status_code == expected, response.text
+        if expected == 403:
+            assert response.json() == {"message": "You can only view this Trip"}
+        assert trip_view(ui, trip["id"]) == trip
+
+
+class TestWhoCountsAsAnEditor:
+
+    def shared_with(self, ui, repo, *records) -> str:
+        """A Trip whose saved Travelers are (email, role), as old data may be."""
+        trip = create_trip(ui)
+        repo._storage[int(trip["id"])].travelers = [
+            Traveler(id=f"old-{n}", name="Sam", email=email, role=role)
+            for n, (email, role) in enumerate(records)
+        ]
+        ui.as_user(EDITOR)
+        return trip["id"]
+
+    @pytest.mark.parametrize("records, expected", [
+        ([(" User-2@Example.COM ", "editor")], 201),
+        ([("user-2@example.com", "editor"), ("USER-2@example.com", "editor")], 201),
+        ([("user-2@example.com", "editor"), ("USER-2@example.com", "viewer")], 403),
+        ([("user-2@example.com", "owner")], 403),
+        ([("user-2@example.org", "editor")], 404),
+    ])
+    def test_role_comes_from_the_matching_travelers(
+        self, ui, verified, repo, records, expected
+    ):
+        trip_id = self.shared_with(ui, repo, *records)
+
+        assert add_a_flight(ui, trip_id).status_code == expected
+
+    def test_an_unverified_email_grants_nothing(self, ui, repo):
+        trip_id = self.shared_with(ui, repo, ("user-2@example.com", "editor"))
+        app.dependency_overrides[get_caller] = lambda: Caller(
+            user_id=EDITOR, email="user-2@example.com"
+        )
+
+        assert add_a_flight(ui, trip_id).status_code == 404
+
+    @pytest.mark.parametrize("change, expected", [
+        ({"role": "viewer"}, 403),
+        ({"email": "someone.else@example.com"}, 404),
+        (None, 404),  # removed
+    ])
+    def test_a_team_change_applies_to_the_next_request(
+        self, ui, verified, change, expected
+    ):
+        trip = team_trip(ui)
+        eddie = trip["travelers"][0]
+        url = f"{TRIPS}/{trip['id']}/travelers/{eddie['id']}"
+        ui.as_user(EDITOR)
+        assert add_a_flight(ui, trip["id"]).status_code == 201
+
+        ui.as_user("user-1")
+        body = {"name": "Eddie", "email": eddie["email"], "role": "editor"}
+        response = ui.delete(url) if change is None else ui.put(url, json=body | change)
+        assert response.status_code == 200, response.text
+
+        ui.as_user(EDITOR)
+        assert add_a_flight(ui, trip["id"]).status_code == expected
+
+
 class TestTripPlansList:
 
     def test_lists_only_the_callers_trips(self, ui):
