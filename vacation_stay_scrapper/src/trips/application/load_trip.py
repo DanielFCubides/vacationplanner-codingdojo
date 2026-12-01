@@ -23,7 +23,11 @@ async def load_trip(
             look the same, so nobody learns which trips exist)
         PermissionDenied: the caller's role doesn't allow the permission
     """
-    trip = await repository.find_by_id(int(trip_id))
+    # Anything but viewing changes the trip: lock it before reading, so the role
+    # check and the save see the same trip.
+    trip = await repository.find_by_id(
+        int(trip_id), for_update=permission is not TripPermission.VIEW
+    )
     role = trip.role_of(caller) if trip else None
     if role is None:
         raise EntityNotFound(entity_type="Trip", entity_id=trip_id)

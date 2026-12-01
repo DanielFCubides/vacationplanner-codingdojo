@@ -751,6 +751,34 @@ def test_a_verified_flag_without_an_email_shares_nothing(ui):
     assert listed(ui) == []
 
 
+class LockRecordingRepository(InMemoryTripRepository):
+    """Records whether each load asked to lock the Trip until the request ends."""
+
+    def __init__(self):
+        super().__init__()
+        self.locked_loads = []
+
+    async def find_by_id(self, trip_id, for_update=False):
+        self.locked_loads.append(for_update)
+        return await super().find_by_id(trip_id)
+
+
+# save() rewrites the whole Trip, so a change must hold the lock from its first
+# load; otherwise it can undo what another request saved in between, including
+# a Traveler's removal. (In-memory storage can't show the race itself.)
+@pytest.mark.parametrize("action", ALL_TRIP_ACTIONS)
+def test_every_change_locks_the_trip_before_reading_it(ui, verified, action):
+    repo = LockRecordingRepository()
+    app.dependency_overrides[get_trip_repository] = lambda: repo
+    trip = team_trip(ui)
+    repo.locked_loads.clear()
+
+    assert action(ui, trip).status_code < 300
+
+    changes = action is not open_the_trip
+    assert repo.locked_loads and set(repo.locked_loads) == {changes}
+
+
 def test_every_route_on_a_trip_has_role_tests(ui, verified):
     """A new route under a Trip fails here until it joins ALL_TRIP_ACTIONS."""
     exercised = set()
