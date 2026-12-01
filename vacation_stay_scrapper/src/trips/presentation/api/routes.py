@@ -451,7 +451,7 @@ async def add_traveler(
         trip_id: str,
         request: TravelerCreateRequest,
         use_case: AddTravelerUseCase = Depends(get_add_traveler_use_case),
-        current_user: dict = Depends(get_current_user)
+        caller: Caller = Depends(get_caller)
 ) -> TripResponse:
     """
     Add a single Traveler to a trip. Only the trip owner may do so.
@@ -460,8 +460,7 @@ async def add_traveler(
         result = await use_case.execute(
             trip_id,
             TripMapper._traveler_from_request(request),
-            owner_id=current_user["sub"],
-            owner_email=current_user.get("email"),
+            caller=caller,
         )
     except ValueError as e:
         raise HTTPException(
