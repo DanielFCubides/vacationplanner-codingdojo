@@ -550,8 +550,18 @@ def add_a_flight(ui, trip: dict):
     return ui.post(f"{TRIPS}/{trip['id']}/flights", json=flight_form_body())
 
 
+def add_a_stay(ui, trip: dict):
+    return ui.post(f"{TRIPS}/{trip['id']}/accommodations", json=accommodation_form_body())
+
+
+def add_an_activity(ui, trip: dict):
+    body = {"name": "Seine cruise", "date": "2026-09-22", "cost": 20,
+            "category": "Sightseeing", "description": ""}
+    return ui.post(f"{TRIPS}/{trip['id']}/activities", json=body)
+
+
 # Every action an Editor may take, with the status it succeeds with.
-EDIT_ACTIONS = [(add_a_flight, 201)]
+EDIT_ACTIONS = [(add_a_flight, 201), (add_a_stay, 201), (add_an_activity, 201)]
 
 
 def trip_view(ui, trip_id: str) -> dict:
