@@ -131,6 +131,21 @@ class TestWizardTravelers:
         assert "already" in response.json()["detail"]
         assert ui.get(TRIPS).json()["total"] == 0
 
+    def test_trip_owners_email_cannot_be_a_traveler(self, ui):
+        travelers = [wizard_traveler(email=" User-1@Example.com ")]
+
+        response = ui.post(TRIPS, json=wizard_trip_body(travelers=travelers))
+
+        assert response.status_code == 422
+        assert "Trip owner" in response.json()["detail"]
+
+    def test_owner_cannot_be_chosen_as_a_role(self, ui):
+        travelers = [wizard_traveler(role="owner")]
+
+        response = ui.post(TRIPS, json=wizard_trip_body(travelers=travelers))
+
+        assert response.status_code == 422
+
 
 class TestTripPlansList:
 
