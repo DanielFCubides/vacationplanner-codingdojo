@@ -96,12 +96,18 @@ class Trip:
         """
         if caller.user_id == self.owner_id:
             return TripRole.OWNER
-        # lower(), not casefold(): casefold equates different addresses
-        # (ß and ss), which must never grant access.
-        email = (caller.verified_email or "").strip().lower()
-        if not email:
+        verified = (caller.verified_email or "").strip()
+        if not verified:
             return None
-        roles = {t.role for t in self.travelers if t.email.lower() == email}
+        # lower(), not casefold(): casefold equates different addresses
+        # (ß and ss), which must never grant access. lower() still turns a few
+        # non-ASCII lookalikes into ASCII (the Kelvin sign into "k"), so an
+        # ASCII address only ever matches another ASCII address.
+        roles = {
+            t.role for t in self.travelers
+            if t.email.isascii() == verified.isascii()
+            and t.email.lower() == verified.lower()
+        }
         if not roles:
             return None
         return TripRole.EDITOR if roles == {"editor"} else TripRole.VIEWER
