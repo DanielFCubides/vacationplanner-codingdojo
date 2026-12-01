@@ -105,6 +105,21 @@ class TestNewTripWizard:
         assert response.status_code == 422
 
 
+class TestWizardTravelers:
+
+    def test_details_are_trimmed_and_initials_come_from_the_name(self, ui):
+        traveler = wizard_traveler(
+            name="  maria del Carmen  ", email=" maria@example.com ", avatar="ZZ"
+        )
+
+        trip = create_trip(ui, travelers=[traveler])
+
+        saved = ui.get(f"{TRIPS}/{trip['id']}").json()["travelers"][0]
+        assert saved["name"] == "maria del Carmen"
+        assert saved["email"] == "maria@example.com"
+        assert saved["avatar"] == "MC"
+
+
 class TestTripPlansList:
 
     def test_lists_only_the_callers_trips(self, ui):

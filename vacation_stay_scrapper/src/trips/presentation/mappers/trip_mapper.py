@@ -346,7 +346,7 @@ class TripMapper:
             name=request.name,
             email=request.email,
             role=request.role,
-            avatar=request.avatar
+            avatar=Traveler.initials_for(request.name)
         )
     
     @staticmethod
