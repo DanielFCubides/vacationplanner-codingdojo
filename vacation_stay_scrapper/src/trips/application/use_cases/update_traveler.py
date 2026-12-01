@@ -4,12 +4,11 @@ Update Traveler Use Case
 Updates a single Traveler of an owner's trip by its stable ID, leaving the
 rest of the trip untouched.
 """
-from typing import Optional
-
+from ..load_trip import load_trip
 from ...domain.entities.trip import Trip
 from ...domain.entities.traveler import Traveler
 from ...domain.repositories.trip_repository import ITripRepository
-from ....shared.domain.exceptions import EntityNotFound
+from ...domain.value_objects.access import Caller, TripPermission
 
 
 class UpdateTravelerUseCase:
@@ -19,26 +18,23 @@ class UpdateTravelerUseCase:
         self._repository = repository
 
     async def execute(
-        self,
-        trip_id: str,
-        traveler: Traveler,
-        owner_id: str,
-        owner_email: Optional[str] = None,
+        self, trip_id: str, traveler: Traveler, caller: Caller
     ) -> Trip:
         """
-        Replace a Traveler on a trip owned by the authenticated user.
-
-        The incoming Traveler must carry the existing Traveler's ID.
+        Replace a Traveler on a trip, keeping the existing Traveler's ID.
+        Only the Trip owner may do so.
 
         Raises:
-            EntityNotFound: trip missing or not owned by the user
+            EntityNotFound: trip missing or the caller has no role on it
+            PermissionDenied: the caller is not the Trip owner
             ChildNotFound: Traveler not present on the trip
             ValueError: the new email is the Trip owner's or already used
         """
-        trip = await self._repository.find_by_owner(int(trip_id), owner_id)
-        if trip is None:
-            raise EntityNotFound(entity_type="Trip", entity_id=trip_id)
+        trip = await load_trip(
+            self._repository, trip_id, caller, TripPermission.MANAGE
+        )
 
-        trip.replace_traveler(traveler, owner_email=owner_email)
+        # Managing the Team is owner-only, so the caller's email is the owner's.
+        trip.replace_traveler(traveler, owner_email=caller.email)
 
         return await self._repository.save(trip)

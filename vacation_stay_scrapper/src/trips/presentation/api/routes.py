@@ -480,7 +480,7 @@ async def update_traveler(
         traveler_id: str,
         request: TravelerCreateRequest,
         use_case: UpdateTravelerUseCase = Depends(get_update_traveler_use_case),
-        current_user: dict = Depends(get_current_user)
+        caller: Caller = Depends(get_caller)
 ) -> TripResponse:
     """
     Replace a Traveler's name, email and role, keeping its id. Owner only.
@@ -489,8 +489,7 @@ async def update_traveler(
         result = await use_case.execute(
             trip_id,
             TripMapper._traveler_from_request(request, traveler_id=traveler_id),
-            owner_id=current_user["sub"],
-            owner_email=current_user.get("email"),
+            caller=caller,
         )
     except ValueError as e:
         raise HTTPException(
