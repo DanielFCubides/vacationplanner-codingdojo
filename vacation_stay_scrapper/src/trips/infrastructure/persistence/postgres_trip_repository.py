@@ -1,12 +1,13 @@
 from datetime import date
 from typing import List, Optional
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from src.trips.domain.entities.trip import Trip
 from src.trips.domain.repositories.trip_repository import ITripRepository
 from src.trips.infrastructure.persistence.mappers.trip_orm_mapper import TripOrmMapper
+from src.trips.infrastructure.persistence.models.traveler import Traveler as TravelerOrm
 from src.trips.infrastructure.persistence.models.trip import Trip as TripOrm
 
 
@@ -61,6 +62,39 @@ class PostgresTripRepository(ITripRepository):
             select(TripOrm).where(TripOrm.owner_id == owner_id)
         )
         return [TripOrmMapper.to_domain(m) for m in result.scalars().all()]
+
+    async def find_all_accessible(
+        self, user_id: str, verified_email: Optional[str]
+    ) -> List[Trip]:
+        accessible = TripOrm.owner_id == user_id
+        email = (verified_email or "").strip().lower()
+        if email:
+            # lower(trim(email)) is indexed by migration 0003.
+            accessible = or_(accessible, TripOrm.travelers.any(
+                func.lower(func.trim(TravelerOrm.email)) == email
+            ))
+        result = await self._session.execute(select(TripOrm).where(accessible))
+        return [TripOrmMapper.to_domain(m) for m in result.scalars().all()]
+
+    async def update_owner_profile(
+        self, owner_id: str, name: Optional[str], email: Optional[str]
+    ) -> None:
+        known = {
+            column: value
+            for column, value in ((TripOrm.owner_name, name), (TripOrm.owner_email, email))
+            if value
+        }
+        if not known:
+            return
+        # Only rows that differ, so listing trips doesn't rewrite them every time.
+        await self._session.execute(
+            update(TripOrm)
+            .where(
+                TripOrm.owner_id == owner_id,
+                or_(*(column.is_distinct_from(value) for column, value in known.items())),
+            )
+            .values(known)
+        )
 
     async def delete(self, trip_id: int) -> bool:
         result = await self._session.execute(

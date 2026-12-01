@@ -86,6 +86,24 @@ class InMemoryTripRepository(ITripRepository):
         """
         return [trip for trip in self._storage.values() if trip.owner_id == owner_id]
     
+    async def find_all_accessible(
+        self, user_id: str, verified_email: Optional[str]
+    ) -> List[Trip]:
+        email = (verified_email or "").strip().lower()
+        return [
+            trip for trip in self._storage.values()
+            if trip.owner_id == user_id
+            or (email and any(t.email.strip().lower() == email for t in trip.travelers))
+        ]
+
+    async def update_owner_profile(
+        self, owner_id: str, name: Optional[str], email: Optional[str]
+    ) -> None:
+        for trip in self._storage.values():
+            if trip.owner_id == owner_id:
+                trip.owner_name = name or trip.owner_name
+                trip.owner_email = email or trip.owner_email
+
     async def delete(self, trip_id: int) -> bool:
         """
         Delete trip from memory
