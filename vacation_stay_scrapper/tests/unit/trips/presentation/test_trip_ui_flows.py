@@ -475,6 +475,51 @@ class TestRemovingATravelerByRole:
         assert remove_target(ui, trip).status_code == 404
 
 
+def add_someone(ui, trip: dict):
+    return ui.post(
+        f"{TRIPS}/{trip['id']}/travelers",
+        json=team_form_body(name="New", email="new@example.com"),
+    )
+
+
+def promote_the_viewer(ui, trip: dict):
+    vera = trip["travelers"][1]["id"]
+    return ui.put(
+        f"{TRIPS}/{trip['id']}/travelers/{vera}",
+        json=team_form_body(name="Vera", email=f"{VIEWER}@example.com", role="editor"),
+    )
+
+
+class TestAddingAndEditingTravelersByRole:
+
+    @pytest.mark.parametrize("action, success", [
+        (add_someone, 201), (promote_the_viewer, 200),
+    ])
+    def test_the_trip_owner_may(self, ui, verified, action, success):
+        trip = team_trip(ui)
+
+        response = action(ui, trip)
+
+        assert response.status_code == success, response.text
+        assert travelers_of(ui, trip["id"]) != trip["travelers"]
+
+    @pytest.mark.parametrize("action", [add_someone, promote_the_viewer])
+    @pytest.mark.parametrize("login, expected", [
+        (EDITOR, 403), (VIEWER, 403), (STRANGER, 404),
+    ])
+    def test_nobody_else_may_and_the_team_is_unchanged(
+        self, ui, verified, action, login, expected
+    ):
+        trip = team_trip(ui)
+        ui.as_user(login)
+
+        response = action(ui, trip)
+
+        assert response.status_code == expected, response.text
+        ui.as_user("user-1")
+        assert travelers_of(ui, trip["id"]) == trip["travelers"]
+
+
 class TestTripPlansList:
 
     def test_lists_only_the_callers_trips(self, ui):
