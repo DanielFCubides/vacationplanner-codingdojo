@@ -16,7 +16,7 @@ const labelClass = "block text-xs text-gray-500 mb-1";
 const TripTravelerForm = ({traveler, saving, error, onSave, onCancel}: Props) => {
     const [name, setName] = useState(traveler?.name ?? "");
     const [email, setEmail] = useState(traveler?.email ?? "");
-    // An older 'owner' label can't be saved again, so the choice starts empty.
+    // An older 'owner' role can't be saved again, so the choice starts empty.
     const [role, setRole] = useState<TravelerRole | "">(() => {
         if (!traveler) return "viewer";
         return traveler.role === "owner" ? "" : traveler.role;
@@ -44,12 +44,12 @@ const TripTravelerForm = ({traveler, saving, error, onSave, onCancel}: Props) =>
                            onChange={(e) => setEmail(e.target.value)} required/>
                 </label>
                 <label>
-                    <span className={labelClass}>Label</span>
+                    <span className={labelClass}>Access</span>
                     <select className={inputClass} value={role}
                             onChange={(e) => setRole(e.target.value as TravelerRole)} required>
-                        {!role && <option value="">Choose a label…</option>}
-                        <option value="viewer">Viewer</option>
-                        <option value="editor">Editor</option>
+                        {!role && <option value="">Choose access…</option>}
+                        <option value="viewer">Viewer: can see everything</option>
+                        <option value="editor">Editor: can also change the plan</option>
                     </select>
                 </label>
             </div>
