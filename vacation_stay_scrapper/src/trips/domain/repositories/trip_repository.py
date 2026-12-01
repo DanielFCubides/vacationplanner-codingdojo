@@ -71,6 +71,40 @@ class ITripRepository(ABC):
         pass
     
     @abstractmethod
+    async def find_all_accessible(
+        self, user_id: str, verified_email: Optional[str]
+    ) -> List[Trip]:
+        """
+        Get the trips a user owns or is a Traveler on.
+
+        This only narrows the candidates: callers still apply
+        Trip.role_of to decide who may see each one.
+
+        Args:
+            user_id: The user's ID, matched against trip owners
+            verified_email: Matched against Traveler emails, ignoring case and
+                surrounding spaces; None matches no Traveler
+
+        Returns:
+            Candidate trips
+        """
+        pass
+
+    @abstractmethod
+    async def update_owner_profile(
+        self, owner_id: str, name: Optional[str], email: Optional[str]
+    ) -> None:
+        """
+        Store how an owner is shown on all of their trips.
+
+        Args:
+            owner_id: Owner user ID
+            name: New name; None keeps what is stored
+            email: New email; None keeps what is stored
+        """
+        pass
+
+    @abstractmethod
     async def delete(self, trip_id: int) -> bool:
         """
         Delete a trip
