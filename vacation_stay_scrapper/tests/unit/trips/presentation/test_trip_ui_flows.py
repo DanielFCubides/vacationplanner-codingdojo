@@ -675,6 +675,22 @@ class TestWhoCountsAsAnEditor:
         assert add_a_flight(ui, trip).status_code == expected
 
 
+class TestOpeningATripByRole:
+
+    @pytest.mark.parametrize("login, expected", [
+        ("user-1", 200), (EDITOR, 200), (VIEWER, 200), (STRANGER, 404),
+    ])
+    def test_everyone_on_the_team_sees_the_whole_trip(self, ui, verified, login, expected):
+        trip = team_trip(ui)
+        ui.as_user(login)
+
+        response = ui.get(f"{TRIPS}/{trip['id']}")
+
+        assert response.status_code == expected, response.text
+        if expected == 200:
+            assert response.json() == trip
+
+
 class TestTripPlansList:
 
     def test_lists_only_the_callers_trips(self, ui):
