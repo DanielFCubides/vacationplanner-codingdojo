@@ -60,7 +60,15 @@ class Trip:
     updated_at: Optional[date] = None
     
     def __post_init__(self):
-        """Validate trip data"""
+        self.validate()
+
+    def validate(self):
+        """
+        Check the rules every stored trip must meet to be loaded again.
+
+        Raises:
+            ValueError: a required field is blank or the dates are reversed
+        """
         if not self.owner_id or not self.owner_id.strip():
             raise ValueError("Trip owner_id cannot be empty")
         if not self.name or not self.name.strip():
