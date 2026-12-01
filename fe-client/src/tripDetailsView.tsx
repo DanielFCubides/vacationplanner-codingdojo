@@ -14,13 +14,40 @@ import { sharedLabel } from "./utils/team.ts";
 import { ChildType } from "./config/childStatusTransitions.ts";
 
 type TabKey = 'overview' | 'flights' | 'stays' | 'activities' | 'budget' | 'team';
-type TripStatus = 'planning' | 'confirmed' | 'in_progress' | 'completed' | 'cancelled';
 
 interface Tab {
     key: TabKey;
     label: string;
     icon: string;
 }
+
+const TABS: Tab[] = [
+    { key: 'overview', label: 'Overview', icon: '📋' },
+    { key: 'flights', label: 'Flights', icon: '✈️' },
+    { key: 'stays', label: 'Stays', icon: '🏨' },
+    { key: 'activities', label: 'Activities', icon: '📅' },
+    { key: 'budget', label: 'Budget', icon: '💰' },
+    { key: 'team', label: 'Team', icon: '👥' },
+];
+
+// Where each kind of Trip child lives, and how its status is saved.
+const CHILDREN = {
+    flight: {
+        list: 'flights',
+        saveStatus: (tripId: string, id: string, status: string) =>
+            tripService.updateFlightStatus(tripId, id, status),
+    },
+    accommodation: {
+        list: 'accommodations',
+        saveStatus: (tripId: string, id: string, status: string) =>
+            tripService.updateAccommodationStatus(tripId, id, status),
+    },
+    activity: {
+        list: 'activities',
+        saveStatus: (tripId: string, id: string, status: string) =>
+            tripService.updateActivityStatus(tripId, id, status),
+    },
+} as const;
 
 /**
  * Return a shallow clone of the trip with a single child's status changed.
@@ -32,25 +59,13 @@ const applyChildStatus = (
     childId: string,
     newStatus: string,
 ): Trip => {
-    if (childType === 'flight') {
-        return {
-            ...trip,
-            flights: trip.flights.map(f =>
-                f.id === childId ? { ...f, status: newStatus as Trip['flights'][number]['status'] } : f),
-        };
-    }
-    if (childType === 'accommodation') {
-        return {
-            ...trip,
-            accommodations: trip.accommodations.map(a =>
-                a.id === childId ? { ...a, status: newStatus as Trip['accommodations'][number]['status'] } : a),
-        };
-    }
+    const { list } = CHILDREN[childType];
+    const children: { id: string; status: string }[] = trip[list];
     return {
         ...trip,
-        activities: trip.activities.map(a =>
-            a.id === childId ? { ...a, status: newStatus as Trip['activities'][number]['status'] } : a),
-    };
+        [list]: children.map(child =>
+            child.id === childId ? { ...child, status: newStatus } : child),
+    } as Trip;
 };
 
 const TripDetailsView = () => {
@@ -79,16 +94,8 @@ const TripDetailsView = () => {
         const previous = trip;
         setTrip(applyChildStatus(trip, childType, childId, newStatus));
         try {
-            let updated: Trip;
-            if (childType === 'flight') {
-                updated = await tripService.updateFlightStatus(previous.id, childId, newStatus);
-            } else if (childType === 'accommodation') {
-                updated = await tripService.updateAccommodationStatus(previous.id, childId, newStatus);
-            } else {
-                updated = await tripService.updateActivityStatus(previous.id, childId, newStatus);
-            }
             // Authoritative response carries the recalculated budget (FR-12).
-            setTrip(updated);
+            setTrip(await CHILDREN[childType].saveStatus(previous.id, childId, newStatus));
         } catch (err) {
             setTrip(previous);
             setToast(err instanceof Error ? err.message : 'Failed to update status');
@@ -154,16 +161,6 @@ const TripDetailsView = () => {
             () => tripService.removeTraveler(trip.id, travelerId), 'Failed to remove traveler');
     };
 
-    // Define tabs
-    const tabs: Tab[] = [
-        { key: 'overview', label: 'Overview', icon: '📋' },
-        { key: 'flights', label: 'Flights', icon: '✈️' },
-        { key: 'stays', label: 'Stays', icon: '🏨' },
-        { key: 'activities', label: 'Activities', icon: '📅' },
-        { key: 'budget', label: 'Budget', icon: '💰' },
-        { key: 'team', label: 'Team', icon: '👥' },
-    ];
-
     useEffect(() => {
         setLoadFailed(false);
         if (!tripId) return;
@@ -191,7 +188,7 @@ const TripDetailsView = () => {
         return () => clearTimeout(timer);
     }, [toast]);
 
-    const handleStatusChange = async (newStatus: TripStatus) => {
+    const handleStatusChange = async (newStatus: Trip['status']) => {
         if (!trip || !tripId) return;
 
         setIsUpdating(true);
@@ -317,7 +314,7 @@ const TripDetailsView = () => {
                                 <h1 className="text-3xl font-bold text-gray-900">{trip.name}</h1>
                                 <select
                                     value={trip.status}
-                                    onChange={(e) => handleStatusChange(e.target.value as TripStatus)}
+                                    onChange={(e) => handleStatusChange(e.target.value as Trip['status'])}
                                     disabled={isUpdating || !canEdit}
                                     className={`px-3 py-1 rounded-full text-sm font-medium capitalize border-2 ${
                                         isUpdating
@@ -369,7 +366,7 @@ const TripDetailsView = () => {
                 {/* Tab Navigation */}
                 <div className="bg-white rounded-lg shadow-sm border border-gray-200 mb-6 overflow-x-auto">
                     <nav className="flex">
-                        {tabs.map((tab) => (
+                        {TABS.map((tab) => (
                             <button
                                 key={tab.key}
                                 onClick={() => setActiveTab(tab.key)}
