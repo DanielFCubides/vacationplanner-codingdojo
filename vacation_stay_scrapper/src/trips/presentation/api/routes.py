@@ -346,17 +346,15 @@ async def update_budget(
         trip_id: str,
         request: BudgetUpdateRequest,
         use_case: UpdateBudgetUseCase = Depends(get_update_budget_use_case),
-        current_user: dict = Depends(get_current_user)
+        caller: Caller = Depends(get_caller)
 ) -> TripResponse:
     """
-    Replace the Budget total and Budget categories of a trip. Only the trip
-    owner may do so. Spent is always re-derived from committed children.
+    Replace the Budget total and Budget categories of a trip. The trip owner and
+    Editors may do so. Spent is always re-derived from committed children.
     """
-    owner_id = current_user["sub"]
-
     total, categories = TripMapper.budget_update_from_request(request)
     try:
-        result = await use_case.execute(trip_id, total, categories, owner_id=owner_id)
+        result = await use_case.execute(trip_id, total, categories, caller=caller)
     except ValueError as e:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
