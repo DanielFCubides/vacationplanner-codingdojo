@@ -22,11 +22,6 @@ interface Tab {
     icon: string;
 }
 
-interface Toast {
-    message: string;
-    type: 'error' | 'success';
-}
-
 /**
  * Return a shallow clone of the trip with a single child's status changed.
  * Used for the optimistic UI update before the PATCH resolves (FR-9).
@@ -62,8 +57,8 @@ const TripDetailsView = () => {
     const { tripId } = useParams();
     const [trip, setTrip] = useState<Trip | null>(null);
     const [activeTab, setActiveTab] = useState<TabKey>('overview');
-    const [toast, setToast] = useState<Toast | null>(null);
-    const [originalStatus, setOriginalStatus] = useState<TripStatus | null>(null);
+    // An error to show for a few seconds.
+    const [toast, setToast] = useState<string | null>(null);
     const [isUpdating, setIsUpdating] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [loadFailed, setLoadFailed] = useState(false);
@@ -96,119 +91,67 @@ const TripDetailsView = () => {
             setTrip(updated);
         } catch (err) {
             setTrip(previous);
-            setToast({
-                message: err instanceof Error ? err.message : 'Failed to update status',
-                type: 'error',
-            });
+            setToast(err instanceof Error ? err.message : 'Failed to update status');
+        }
+    };
+
+    // Show the server's Trip after a change, or surface why it failed. The
+    // response is authoritative: it carries new ids and the re-derived Spent.
+    const applyTripChange = async (change: () => Promise<Trip>, fallback: string) => {
+        try {
+            setTrip(await change());
+        } catch (err) {
+            setToast(err instanceof Error ? err.message : fallback);
+            throw err;
         }
     };
 
     const handleFlightAdd = async (flight: FlightInput) => {
         if (!trip) return;
-        try {
-            // Authoritative response carries the new flight id and budget.
-            const updated = await tripService.addFlight(trip.id, flight);
-            setTrip(updated);
-        } catch (err) {
-            setToast({
-                message: err instanceof Error ? err.message : 'Failed to add flight',
-                type: 'error',
-            });
-            throw err;
-        }
+        await applyTripChange(
+            () => tripService.addFlight(trip.id, flight), 'Failed to add flight');
+    };
+
+    const handleFlightUpdate = async (flightId: string, updates: FlightInput) => {
+        if (!trip) return;
+        await applyTripChange(
+            () => tripService.updateFlight(trip.id, flightId, updates), 'Failed to update flight');
     };
 
     const handleAccommodationAdd = async (accommodation: AccommodationInput) => {
         if (!trip) return;
-        try {
-            // Authoritative response carries the new accommodation id and budget.
-            const updated = await tripService.addAccommodation(trip.id, accommodation);
-            setTrip(updated);
-        } catch (err) {
-            setToast({
-                message: err instanceof Error ? err.message : 'Failed to add accommodation',
-                type: 'error',
-            });
-            throw err;
-        }
+        await applyTripChange(
+            () => tripService.addAccommodation(trip.id, accommodation), 'Failed to add accommodation');
     };
 
     const handleActivityAdd = async (activity: ActivityInput) => {
         if (!trip) return;
-        try {
-            // Authoritative response carries the new activity id and budget.
-            const updated = await tripService.addActivity(trip.id, activity);
-            setTrip(updated);
-        } catch (err) {
-            setToast({
-                message: err instanceof Error ? err.message : 'Failed to add activity',
-                type: 'error',
-            });
-            throw err;
-        }
+        await applyTripChange(
+            () => tripService.addActivity(trip.id, activity), 'Failed to add activity');
     };
 
-    // Show the server's Trip after a Team change, or surface why it failed.
-    const applyTeamChange = async (change: () => Promise<Trip>, fallback: string) => {
-        try {
-            setTrip(await change());
-        } catch (err) {
-            setToast({
-                message: err instanceof Error ? err.message : fallback,
-                type: 'error',
-            });
-            throw err;
-        }
+    const handleBudgetUpdate = async (budget: BudgetInput) => {
+        if (!trip) return;
+        await applyTripChange(
+            () => tripService.updateBudget(trip.id, budget), 'Failed to update budget');
     };
 
     const handleTravelerAdd = async (traveler: TravelerInput) => {
         if (!trip) return;
-        await applyTeamChange(
+        await applyTripChange(
             () => tripService.addTraveler(trip.id, traveler), 'Failed to add traveler');
     };
 
     const handleTravelerUpdate = async (travelerId: string, traveler: TravelerInput) => {
         if (!trip) return;
-        await applyTeamChange(
+        await applyTripChange(
             () => tripService.updateTraveler(trip.id, travelerId, traveler), 'Failed to update traveler');
     };
 
     const handleTravelerRemove = async (travelerId: string) => {
         if (!trip) return;
-        await applyTeamChange(
+        await applyTripChange(
             () => tripService.removeTraveler(trip.id, travelerId), 'Failed to remove traveler');
-    };
-
-    const handleBudgetUpdate = async (budget: BudgetInput) => {
-        if (!trip) return;
-        try {
-            // Authoritative response carries the re-derived Spent.
-            const updated = await tripService.updateBudget(trip.id, budget);
-            setTrip(updated);
-        } catch (err) {
-            setToast({
-                message: err instanceof Error ? err.message : 'Failed to update budget',
-                type: 'error',
-            });
-            throw err;
-        }
-    };
-
-    const handleFlightUpdate = async (flightId: string, updates: FlightInput) => {
-        if (!trip) return;
-        const previous = trip;
-        try {
-            // Authoritative response carries the recalculated budget.
-            const updated = await tripService.updateFlight(previous.id, flightId, updates);
-            setTrip(updated);
-        } catch (err) {
-            setTrip(previous);
-            setToast({
-                message: err instanceof Error ? err.message : 'Failed to update flight',
-                type: 'error',
-            });
-            throw err;
-        }
     };
 
     // Define tabs
@@ -229,7 +172,6 @@ const TripDetailsView = () => {
                 const fetchedTrip = await tripService.getTripById(tripId).catch(() => null);
                 if (fetchedTrip) {
                     setTrip(fetchedTrip);
-                    setOriginalStatus(fetchedTrip.status);
                 } else {
                     setLoadFailed(true);
                 }
@@ -253,14 +195,9 @@ const TripDetailsView = () => {
         setError(null);
 
         try {
-            const updatedTrip = await tripService.updateTripStatus(tripId, newStatus);
-            setTrip(updatedTrip);
-            setOriginalStatus(updatedTrip.status);
+            setTrip(await tripService.updateTripStatus(tripId, newStatus));
         } catch (err) {
             setError(err instanceof Error ? err.message : 'Failed to update status');
-            if (trip) {
-                setTrip({ ...trip, status: originalStatus || trip.status });
-            }
         } finally {
             setIsUpdating(false);
         }
@@ -349,14 +286,10 @@ const TripDetailsView = () => {
             {/* Toast notification (FR-9) */}
             {toast && (
                 <div
-                    className={`fixed top-4 right-4 z-50 max-w-sm px-4 py-3 rounded-lg shadow-lg text-sm font-medium ${
-                        toast.type === 'error'
-                            ? 'bg-red-100 text-red-800 border border-red-200'
-                            : 'bg-green-100 text-green-800 border border-green-200'
-                    }`}
+                    className="fixed top-4 right-4 z-50 max-w-sm px-4 py-3 rounded-lg shadow-lg text-sm font-medium bg-red-100 text-red-800 border border-red-200"
                     role="alert"
                 >
-                    {toast.message}
+                    {toast}
                 </div>
             )}
             <div className="max-w-6xl mx-auto">
