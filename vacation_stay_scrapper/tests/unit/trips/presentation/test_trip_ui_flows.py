@@ -564,8 +564,19 @@ def confirm_a_flight(ui, trip: dict):
     return set_status(ui, trip["id"], "flights", trip["flights"][0]["id"], "confirmed")
 
 
+def confirm_a_stay(ui, trip: dict):
+    stay = trip["accommodations"][0]["id"]
+    return set_status(ui, trip["id"], "accommodations", stay, "confirmed")
+
+
+def book_an_activity(ui, trip: dict):
+    activity = trip["activities"][0]["id"]
+    return set_status(ui, trip["id"], "activities", activity, "booked")
+
+
 # Every action an Editor may take, with the status it succeeds with.
-EDIT_ACTIONS = [(add_a_flight, 201), (add_a_stay, 201), (add_an_activity, 201), (confirm_a_flight, 200)]
+EDIT_ACTIONS = [(add_a_flight, 201), (add_a_stay, 201), (add_an_activity, 201), (confirm_a_flight, 200), (confirm_a_stay, 200),
+                (book_an_activity, 200)]
 
 
 def trip_view(ui, trip_id: str) -> dict:
