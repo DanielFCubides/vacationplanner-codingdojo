@@ -46,6 +46,7 @@ from .dependencies import (
     get_add_activity_use_case,
     get_add_traveler_use_case,
     get_update_traveler_use_case,
+    get_remove_traveler_use_case,
     get_update_budget_use_case,
     get_update_flight_status_use_case,
     get_update_accommodation_status_use_case,
@@ -62,6 +63,7 @@ from ...application.use_cases.add_accommodation import AddAccommodationUseCase
 from ...application.use_cases.add_activity import AddActivityUseCase
 from ...application.use_cases.add_traveler import AddTravelerUseCase
 from ...application.use_cases.update_traveler import UpdateTravelerUseCase
+from ...application.use_cases.remove_traveler import RemoveTravelerUseCase
 from ...application.use_cases.update_budget import UpdateBudgetUseCase
 from ...application.use_cases.update_accommodation_status import UpdateAccommodationStatusUseCase
 from ...application.use_cases.update_activity_status import UpdateActivityStatusUseCase
@@ -494,6 +496,26 @@ async def update_traveler(
             status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
             detail=str(e)
         )
+    return TripMapper.to_response(result)
+
+
+@router.delete(
+    "/{trip_id}/travelers/{traveler_id}",
+    response_model=TripResponse,
+    summary="Remove a Traveler"
+)
+async def remove_traveler(
+        trip_id: str,
+        traveler_id: str,
+        use_case: RemoveTravelerUseCase = Depends(get_remove_traveler_use_case),
+        current_user: dict = Depends(get_current_user)
+) -> TripResponse:
+    """
+    Remove a Traveler from a trip. Owner only.
+    """
+    result = await use_case.execute(
+        trip_id, traveler_id, owner_id=current_user["sub"]
+    )
     return TripMapper.to_response(result)
 
 

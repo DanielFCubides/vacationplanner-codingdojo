@@ -20,6 +20,7 @@ from ...application.use_cases.add_accommodation import AddAccommodationUseCase
 from ...application.use_cases.add_activity import AddActivityUseCase
 from ...application.use_cases.add_traveler import AddTravelerUseCase
 from ...application.use_cases.update_traveler import UpdateTravelerUseCase
+from ...application.use_cases.remove_traveler import RemoveTravelerUseCase
 from ...application.use_cases.update_budget import UpdateBudgetUseCase
 from ...application.use_cases.update_accommodation_status import UpdateAccommodationStatusUseCase
 from ...application.use_cases.update_activity_status import UpdateActivityStatusUseCase
@@ -89,6 +90,12 @@ def get_update_traveler_use_case(
     repository: ITripRepository = Depends(get_trip_repository)
 ) -> UpdateTravelerUseCase:
     return UpdateTravelerUseCase(repository)
+
+
+def get_remove_traveler_use_case(
+    repository: ITripRepository = Depends(get_trip_repository)
+) -> RemoveTravelerUseCase:
+    return RemoveTravelerUseCase(repository)
 
 
 def get_update_budget_use_case(
