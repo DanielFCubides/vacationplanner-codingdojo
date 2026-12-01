@@ -1,4 +1,5 @@
-import { Trip, FlightInput, AccommodationInput, ActivityInput, BudgetInput } from "../Models";
+import { Trip, FlightInput, AccommodationInput, ActivityInput, BudgetInput, TravelerInput } from "../Models";
+import { initialsFor } from "../utils/team.ts";
 import { FEATURE_FLAGS } from "../config/featureFlags";
 import { BACKEND_URL } from "../config/constants.js";
 
@@ -31,6 +32,10 @@ export interface ITripService {
     addActivity(tripId: string, activity: ActivityInput): Promise<Trip>;
 
     updateBudget(tripId: string, budget: BudgetInput): Promise<Trip>;
+
+    addTraveler(tripId: string, traveler: TravelerInput): Promise<Trip>;
+
+    updateTraveler(tripId: string, travelerId: string, traveler: TravelerInput): Promise<Trip>;
 
     updateAccommodationStatus(tripId: string, accommodationId: string, status: string): Promise<Trip>;
 
@@ -247,6 +252,29 @@ class SimpleTripService implements ITripService {
         if (!activity) throw new Error('Activity not found in this trip');
         activity.status = status as Trip['activities'][number]['status'];
         return trip;
+    }
+
+    async addTraveler(tripId: string, traveler: TravelerInput): Promise<Trip> {
+        await this.delay(200);
+        const trip = this.requireTrip(tripId);
+        trip.travelers = [...trip.travelers, {
+            ...traveler,
+            id: crypto.randomUUID(),
+            avatar: initialsFor(traveler.name),
+        }];
+        return {...trip};
+    }
+
+    async updateTraveler(tripId: string, travelerId: string, traveler: TravelerInput): Promise<Trip> {
+        await this.delay(200);
+        const trip = this.requireTrip(tripId);
+        if (!trip.travelers.some(t => t.id === travelerId)) {
+            throw new Error('Traveler not found in this trip');
+        }
+        trip.travelers = trip.travelers.map(t => t.id === travelerId
+            ? {...traveler, id: travelerId, avatar: initialsFor(traveler.name)}
+            : t);
+        return {...trip};
     }
 
     private requireTrip(tripId: string): Trip {
@@ -472,6 +500,43 @@ class ApiTripService implements ITripService {
 
     async updateActivityStatus(tripId: string, activityId: string, status: string): Promise<Trip> {
         return this.patchChildStatus(`${tripId}/activities/${activityId}/status`, status);
+    }
+
+    async addTraveler(tripId: string, traveler: TravelerInput): Promise<Trip> {
+        return this.sendTravelerChange(
+            `${tripId}/travelers`, 'POST', 'Failed to add traveler', traveler);
+    }
+
+    async updateTraveler(tripId: string, travelerId: string, traveler: TravelerInput): Promise<Trip> {
+        return this.sendTravelerChange(
+            `${tripId}/travelers/${travelerId}`, 'PUT', 'Failed to update traveler', traveler);
+    }
+
+    private async sendTravelerChange(
+        path: string, method: string, fallback: string, traveler?: TravelerInput,
+    ): Promise<Trip> {
+        const response = await fetch(`${this.baseUrl}/${path}`, {
+            method,
+            credentials: 'include',
+            headers: { 'Content-Type': 'application/json' },
+            body: traveler && JSON.stringify(traveler),
+        });
+        if (!response.ok) {
+            // 404 trip or Traveler not found, 422 duplicate or invalid details
+            let detail = fallback;
+            try {
+                const body = await response.json();
+                if (typeof body.detail === 'string') {
+                    detail = body.detail;
+                } else {
+                    detail = body.details || body.message || detail;
+                }
+            } catch {
+                // response had no JSON body; keep the default message
+            }
+            throw new Error(detail);
+        }
+        return response.json();
     }
 
     private async patchChildStatus(path: string, status: string): Promise<Trip> {
