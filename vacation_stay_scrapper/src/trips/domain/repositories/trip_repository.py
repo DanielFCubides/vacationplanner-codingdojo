@@ -31,12 +31,15 @@ class ITripRepository(ABC):
         pass
     
     @abstractmethod
-    async def find_by_id(self, trip_id: int) -> Optional[Trip]:
+    async def find_by_id(self, trip_id: int, for_update: bool = False) -> Optional[Trip]:
         """
         Find trip by ID
         
         Args:
             trip_id: Trip identifier
+            for_update: Lock the trip until the current unit of work ends, so
+                no one else can change it in between. Required before a change,
+                because save() replaces the whole trip.
             
         Returns:
             Trip if found, None otherwise
