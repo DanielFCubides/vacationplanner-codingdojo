@@ -112,8 +112,16 @@ class Trip:
             raise ValueError(f"Traveler {email} already added")
     
     def remove_traveler(self, traveler_id: str):
-        """Remove a traveler from the trip"""
-        self.travelers = [t for t in self.travelers if t.id != traveler_id]
+        """
+        Remove a traveler from the trip.
+
+        Raises:
+            ChildNotFound: if no traveler with the given id exists on this trip
+        """
+        remaining = [t for t in self.travelers if t.id != traveler_id]
+        if len(remaining) == len(self.travelers):
+            raise ChildNotFound("Traveler", traveler_id)
+        self.travelers = remaining
     
     def get_owner(self) -> Optional[Traveler]:
         """Get the trip owner"""
