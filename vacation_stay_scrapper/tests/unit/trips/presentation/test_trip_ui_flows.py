@@ -310,6 +310,68 @@ class TestTeamTab:
         assert response.status_code == 404
         assert travelers_of(ui, trip["id"]) == []
 
+    def test_removed_traveler_is_gone_and_removing_again_returns_404(self, ui):
+        trip = create_trip(ui)
+        sam = add_traveler(ui, trip["id"])
+        ana = add_traveler(ui, trip["id"], name="Ana Gomez", email="ana@example.com")
+        url = f"{TRIPS}/{trip['id']}/travelers/{sam['id']}"
+
+        response = ui.delete(url)
+
+        assert response.status_code == 200, response.text
+        assert response.json()["travelers"] == [ana]
+        assert travelers_of(ui, trip["id"]) == [ana]
+        assert ui.delete(url).status_code == 404
+
+    def test_old_owner_labelled_traveler_can_be_removed(self, ui, repo):
+        trip = create_trip(ui)
+        repo._storage[int(trip["id"])].travelers = [
+            Traveler(id="old-1", name="Sam Lee", email="sam@example.com", role="owner")
+        ]
+
+        response = ui.delete(f"{TRIPS}/{trip['id']}/travelers/old-1")
+
+        assert response.status_code == 200, response.text
+        assert travelers_of(ui, trip["id"]) == []
+
+    @pytest.mark.parametrize("trip_owner, trip_id", [("user-2", None), ("user-1", "999")])
+    def test_another_users_trip_and_a_missing_trip_look_the_same(
+        self, ui, trip_owner, trip_id
+    ):
+        ui.as_user(trip_owner)
+        trip = create_trip(ui)
+        sam = add_traveler(ui, trip["id"])
+        ui.as_user("user-1")
+        base = f"{TRIPS}/{trip_id or trip['id']}/travelers"
+
+        responses = [
+            ui.post(base, json=team_form_body(email="new@example.com")),
+            ui.put(f"{base}/{sam['id']}", json=team_form_body(name="Hijacked")),
+            ui.delete(f"{base}/{sam['id']}"),
+        ]
+
+        assert [r.status_code for r in responses] == [404, 404, 404]
+        ui.as_user(trip_owner)
+        assert travelers_of(ui, trip["id"]) == [sam]
+
+    def test_team_changes_leave_bookings_and_budget_untouched(self, ui):
+        trip = create_trip(
+            ui, accommodations=[wizard_accommodation()], activities=[wizard_activity()]
+        )
+        flight = add_flight(ui, trip["id"])
+        assert set_status(ui, trip["id"], "flights", flight["id"], "confirmed").status_code == 200
+        before = ui.get(f"{TRIPS}/{trip['id']}").json()
+
+        sam = add_traveler(ui, trip["id"])
+        url = f"{TRIPS}/{trip['id']}/travelers/{sam['id']}"
+        assert ui.put(url, json=team_form_body(name="Sam B")).status_code == 200
+        assert ui.delete(url).status_code == 200
+
+        after = ui.get(f"{TRIPS}/{trip['id']}").json()
+        for key in ("flights", "accommodations", "activities", "budget"):
+            assert after[key] == before[key]
+        assert after["budget"]["spent"] == 850.5
+
 
 class TestTripPlansList:
 
