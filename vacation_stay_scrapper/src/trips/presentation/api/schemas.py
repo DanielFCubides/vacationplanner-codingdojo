@@ -19,7 +19,8 @@ class TravelerCreateRequest(BaseModel):
     """Request schema for creating a traveler"""
     name: str = Field(..., min_length=1)
     email: str = Field(..., pattern=r'^[^@]+@[^@]+\.[^@]+$', examples=["user@example.com"])
-    role: Literal["owner", "editor", "viewer"] = "viewer"
+    # A descriptive label that grants no access; "owner" cannot be assigned.
+    role: Literal["editor", "viewer"] = "viewer"
     avatar: Optional[str] = None
     
     class Config:
