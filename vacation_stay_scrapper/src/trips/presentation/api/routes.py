@@ -289,23 +289,22 @@ async def update_flight_status(
         flight_id: str,
         request: ChildStatusUpdateRequest,
         use_case: UpdateFlightStatusUseCase = Depends(get_update_flight_status_use_case),
-        current_user: dict = Depends(get_current_user)
+        caller: Caller = Depends(get_caller)
 ) -> TripResponse:
     """
-    Update the status of a flight within a trip. Only the trip owner may do so.
+    Update the status of a flight within a trip. The trip owner and Editors may do so.
 
     Args:
         trip_id: Trip identifier
         flight_id: Flight identifier within the trip
         request: New status
         use_case: Update flight status use case (injected)
-        current_user: Decoded JWT claims from the authenticated user
+        caller: The authenticated user
 
     Returns:
         The updated full trip
     """
-    owner_id = current_user["sub"]
-    trip = await use_case.execute(trip_id, flight_id, request.status, owner_id=owner_id)
+    trip = await use_case.execute(trip_id, flight_id, request.status, caller=caller)
     return TripMapper.to_response(trip)
 
 

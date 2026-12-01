@@ -35,6 +35,9 @@ from src.trips.domain.entities.activity import Activity
 from src.trips.domain.value_objects.trip_status import TripStatus
 from src.trips.domain.value_objects.airport import Airport
 from src.trips.domain.value_objects.money import Money
+from src.trips.domain.value_objects.access import Caller
+
+OWNER = Caller(user_id="user-1")
 
 
 # ---------------------------------------------------------------------------
@@ -129,51 +132,51 @@ class TestUpdateFlightStatusUseCase:
 
     def test_updates_status_and_persists(self):
         trip = trip_with_flight("pending")
-        repo = make_repo(find_by_owner=trip, save=trip)
+        repo = make_repo(find_by_id=trip, save=trip)
 
         result = asyncio.run(
-            UpdateFlightStatusUseCase(repo).execute("1", "f1", "confirmed", "user-1")
+            UpdateFlightStatusUseCase(repo).execute("1", "f1", "confirmed", OWNER)
         )
 
         assert result.flights[0].status == "confirmed"
         repo.save.assert_called_once_with(trip)
 
-    def test_scopes_lookup_to_owner(self):
+    def test_a_user_who_is_not_on_the_trip_is_refused(self):
         trip = trip_with_flight("pending")
-        repo = make_repo(find_by_owner=trip, save=trip)
-
-        asyncio.run(
-            UpdateFlightStatusUseCase(repo).execute("1", "f1", "confirmed", "user-1")
-        )
-
-        repo.find_by_owner.assert_called_once_with(1, "user-1")
-
-    def test_raises_entity_not_found_when_trip_missing_or_not_owned(self):
-        repo = make_repo(find_by_owner=None)
+        repo = make_repo(find_by_id=trip)
 
         with pytest.raises(EntityNotFound):
             asyncio.run(
-                UpdateFlightStatusUseCase(repo).execute("999", "f1", "confirmed", "user-1")
+                UpdateFlightStatusUseCase(repo).execute("1", "f1", "confirmed", Caller(user_id="user-9"))
+            )
+        repo.save.assert_not_called()
+
+    def test_raises_entity_not_found_when_trip_missing_or_not_owned(self):
+        repo = make_repo(find_by_id=None)
+
+        with pytest.raises(EntityNotFound):
+            asyncio.run(
+                UpdateFlightStatusUseCase(repo).execute("999", "f1", "confirmed", OWNER)
             )
         repo.save.assert_not_called()
 
     def test_raises_child_not_found_for_unknown_flight(self):
         trip = trip_with_flight("pending")
-        repo = make_repo(find_by_owner=trip, save=trip)
+        repo = make_repo(find_by_id=trip, save=trip)
 
         with pytest.raises(ChildNotFound):
             asyncio.run(
-                UpdateFlightStatusUseCase(repo).execute("1", "nope", "confirmed", "user-1")
+                UpdateFlightStatusUseCase(repo).execute("1", "nope", "confirmed", OWNER)
             )
         repo.save.assert_not_called()
 
     def test_raises_invalid_transition_and_does_not_persist(self):
         trip = trip_with_flight("confirmed")
-        repo = make_repo(find_by_owner=trip, save=trip)
+        repo = make_repo(find_by_id=trip, save=trip)
 
         with pytest.raises(InvalidStatusTransition):
             asyncio.run(
-                UpdateFlightStatusUseCase(repo).execute("1", "f1", "pending", "user-1")
+                UpdateFlightStatusUseCase(repo).execute("1", "f1", "pending", OWNER)
             )
         repo.save.assert_not_called()
 
