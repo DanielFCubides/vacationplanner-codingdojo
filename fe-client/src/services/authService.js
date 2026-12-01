@@ -1,256 +1,55 @@
-import { FEATURE_FLAGS, FeatureFlagUtils } from '../config/featureFlags.js';
-import { DirectFlow } from './keycloakFlows/directFlow.js';
-import { StandardFlow } from './keycloakFlows/standardFlow.js';
-import mockKeycloakService from './mockKeycloakService.js';
-import { extractUserFromToken, getTokenDebugInfo, isMockToken, isTokenExpired } from '../utils/tokenUtils.js';
-import { cleanOAuthUrl, isOAuthCallback } from '../utils/urlUtils.js';
-import { getBaseConfig } from '../config/keycloakConfig.js';
 import { BACKEND_URL } from '../config/constants.js';
 
+const KEYCLOAK_URL = import.meta.env.VITE_KEYCLOAK_URL || 'https://keycloack.dfcubidesc.com';
+const REALM = import.meta.env.VITE_KEYCLOAK_REALM || 'habit-tracker';
+const CLIENT_ID = import.meta.env.VITE_KEYCLOAK_CLIENT_ID || 'auth-service';
+// Keycloak returns to the auth service, which exchanges the code and sets the session cookie.
+const REDIRECT_URI = import.meta.env.VITE_KEYCLOAK_REDIRECT_URI || 'http://localhost:8000/auth/login';
+const SCOPES = import.meta.env.VITE_KEYCLOAK_SCOPES || 'openid profile email';
 
-class EnhancedAuthService {
-    constructor() {
-        this.keycloakConfig = this._getKeycloakConfig();
-        this.backendBaseUrl = BACKEND_URL;
-        this.currentFlow = null;
+// The Keycloak page that signs the user in. The auth service requires a state.
+const getLoginUrl = () => {
+    const params = new URLSearchParams({
+        client_id: CLIENT_ID,
+        response_type: 'code',
+        redirect_uri: REDIRECT_URI,
+        scope: SCOPES,
+        state: btoa(Math.random().toString()).slice(10, 30),
+    });
+    return `${KEYCLOAK_URL}/realms/${REALM}/protocol/openid-connect/auth?${params}`;
+};
 
-        this._cachedUser = null;
-
-        // Initialize flow handlers
-        this.directFlow = new DirectFlow(this.keycloakConfig);
-        this.standardFlow = new StandardFlow(this.keycloakConfig, this.backendBaseUrl);
-
-        // Auto-detect current flow on initialization
-        this._detectCurrentFlow();
-
-        if (FEATURE_FLAGS.ENABLE_DEBUG_INFO) {
-            console.log('🔐 Enhanced Auth Service initialized:', {
-                availableFlows: FeatureFlagUtils.getAvailableFlows(),
-                defaultFlow: FeatureFlagUtils.getDefaultFlow(),
-                currentFlow: this.currentFlow,
-                demoMode: FeatureFlagUtils.isDemoMode()
-            });
-        }
-    }
-
-    /**
-     * Authenticate using the specified flow
-     * @param {string} flow - Authentication flow ('direct' | 'standard' | 'auto')
-     * @param {Object} credentials - Authentication credentials
-     * @returns {Promise<Object>} - Authentication result
-     */
-    async loginWithFlow(flow = 'auto', credentials = {}) {
-        try {
-            // Determine actual flow to use
-            const actualFlow = this._resolveFlow(flow);
-
-            if (!FeatureFlagUtils.isFlowEnabled(actualFlow)) {
-                throw new Error(`Flow '${actualFlow}' is not enabled`);
-            }
-
-            this.currentFlow = actualFlow;
-
-            switch (actualFlow) {
-                case 'direct':
-                    return await this._handleDirectLogin(credentials);
-
-                case 'standard':
-                    return await this._handleStandardLogin(credentials);
-
-                default:
-                    throw new Error(`Unsupported flow: ${actualFlow}`);
-            }
-
-        } catch (error) {
-            console.error('Login failed:', error);
-            throw error;
-        }
-    }
-
-    /**
-     * Legacy method: Login with username/password (Direct Flow)
-     * @param {string} username - Username
-     * @param {string} password - Password
-     * @returns {Promise<Object>} - Authentication result
-     */
-    async loginWithCredentials(username, password) {
-        return this.loginWithFlow('direct', { username, password });
-    }
-
-    /**
-     * Handle OAuth callback (Standard Flow)
-     * @param {string} callbackUrl - Optional callback URL
-     * @returns {Promise<Object>} - Authentication result
-     */
-    async handleOAuthCallback() {
-        if (!FeatureFlagUtils.isFlowEnabled('standard')) {
-            throw new Error('Standard flow is not enabled');
-        }
-
-        this.currentFlow = 'standard';
-        const result = await this.standardFlow.handleCallback();
-        console.log('🔵 Standard flow result:', result);
-        if (result.success && result.user) {
-            this._cachedUser = result.user;
-        }
-        return result;
-    }
-
-    /**
-     * Initiate Standard Flow (OAuth redirect)
-     * @returns {Promise<Object>} - Flow initiation result
-     */
-    async initiateStandardFlow() {
-        if (!FeatureFlagUtils.isFlowEnabled('standard')) {
-            throw new Error('Standard flow is not enabled');
-        }
-
-        this.currentFlow = 'standard';
-        console.log('🔵 Initiating standard flow...');
-        const result = await this.standardFlow.initiateFlow();
-        console.log('🔵 Standard flow result:', result);
-        return result;
-    }
-
-    async checkSession() {
-        try {
-            const response = await fetch(`${this.backendBaseUrl}/auth/silent_check`, {
-                method: 'GET',
-                credentials: 'include',
-                headers: { 'Accept': 'application/json' },
-            });
-            if (response.status === 401 || response.status === 403) {
-                this._cachedUser = null;
-                return null;
-            }
-
-            if (!response.ok) {
+// The logged-in user, or null when there is no usable session.
+const checkSession = async () => {
+    try {
+        const response = await fetch(`${BACKEND_URL}/auth/silent_check`, {
+            credentials: 'include',
+            headers: { 'Accept': 'application/json' },
+        });
+        if (!response.ok) {
+            if (response.status !== 401 && response.status !== 403) {
                 console.warn(`Session check returned ${response.status}`);
-                this._cachedUser = null;
-                return null;
             }
-
-            const data = await response.json();
-            const user = data.userinfo || data;
-            this._cachedUser = user;
-            return user;
-
-        } catch (error) {
-            console.error('Session check failed:', error);
-            this._cachedUser = null;
             return null;
         }
+        const data = await response.json();
+        return data.userinfo || data;
+    } catch (error) {
+        console.error('Session check failed:', error);
+        return null;
     }
+};
 
-    /**
-     * Logout from current session
-     * @returns {Promise<Object>} - Logout result
-     */
-    async logout() {
-        try {
-            // Handle mock logout
-            if (FEATURE_FLAGS.MOCK_KEYCLOAK_RESPONSES) {
-                const result = await mockKeycloakService.mockLogout();
-                this._clearState();
-                return result;
-            }
-            await fetch(`${this.backendBaseUrl}/auth/logout`, {
-                method: 'POST',
-                credentials: 'include',
-                headers: { 'Accept': 'application/json' }
-            });
-        } catch (logoutError) {
-            console.warn('Backend logout request failed:', logoutError);
-        } finally {
-            this._clearState();
-        }
-        return { success: true };
+const logout = async () => {
+    try {
+        await fetch(`${BACKEND_URL}/auth/logout`, {
+            method: 'POST',
+            credentials: 'include',
+            headers: { 'Accept': 'application/json' },
+        });
+    } catch (error) {
+        console.warn('Backend logout request failed:', error);
     }
+};
 
-    isAuthenticated() {
-        return !!this._cachedUser;
-    }
-
-    getCurrentUser() {
-        return this._cachedUser || null
-    }
-
-    getCurrentFlow() {
-        return this.currentFlow || sessionStorage.getItem('authFlow') || null;
-    }
-
-    getAvailableFlows() {
-        return FeatureFlagUtils.getAvailableFlows();
-    }
-
-    isFlowEnabled(flow) {
-        return FeatureFlagUtils.isFlowEnabled(flow);
-    }
-
-    async loginWithGoogle() {
-        return await mockKeycloakService.mockOAuthProvider('google');
-    }
-
-    async loginWithApple() {
-        return await mockKeycloakService.mockOAuthProvider('apple');
-    }
-
-    async _handleDirectLogin({ username, password }) {
-        if (!username || !password) {
-            throw new Error('Username and password are required for direct flow');
-        }
-        const result = await this.directFlow.authenticate(username, password);
-        if (result.success && result.user) {
-            this._cachedUser = result.user;
-        }
-        return result;
-    }
-
-    async _handleStandardLogin(credentials = {}) {
-        return await this.initiateStandardFlow();
-    }
-
-    _resolveFlow(flow) {
-        if (flow === 'auto') {
-            return FeatureFlagUtils.getDefaultFlow() === 'both'
-                ? 'direct'
-                : FeatureFlagUtils.getDefaultFlow();
-        }
-
-        return flow;
-    }
-
-    _getKeycloakConfig() {
-        return getBaseConfig()
-    }
-
-    _detectCurrentFlow() {
-        const storedFlow = localStorage.getItem('authFlow');
-        if (storedFlow && FeatureFlagUtils.isFlowEnabled(storedFlow)) {
-            this.currentFlow = storedFlow;
-            return;
-        }
-        this.currentFlow = FeatureFlagUtils.getDefaultFlow()
-    }
-
-    _clearState() {
-        this._cachedUser = null;
-        this.currentFlow = null;
-        sessionStorage.removeItem('oauth_state');
-        sessionStorage.removeItem('authFlow');
-        sessionStorage.removeItem('authFlowInitiated');
-        cleanOAuthUrl();
-    }
-
-    removeToken() {
-        this._clearState();
-    }
-
-    /** @deprecated Use handleOAuthCallback() instead */
-    async exchangeCodeForToken(code) {
-        console.warn('exchangeCodeForToken() is deprecated. Token exchange is handled by the backend.');
-        return await this.handleOAuthCallback();
-    }
-}
-
-export default new EnhancedAuthService();
+export default { getLoginUrl, checkSession, logout };
