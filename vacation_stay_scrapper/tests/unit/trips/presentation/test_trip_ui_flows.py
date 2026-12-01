@@ -10,7 +10,8 @@ from main import app
 from src.shared.infrastructure.auth.dependencies import get_current_user
 from src.trips.domain.entities.traveler import Traveler
 from src.trips.domain.value_objects.access import Caller
-from src.trips.presentation.api.dependencies import get_caller
+from src.trips.infrastructure.persistence.in_memory_trip_repository import InMemoryTripRepository
+from src.trips.presentation.api.dependencies import get_caller, get_trip_repository
 from src.trips.presentation.api.routes import router
 
 from .conftest import (
@@ -790,6 +791,99 @@ class TestWhoseTripItIs:
         seen = ui.get(f"{TRIPS}/{trip['id']}").json()
 
         assert seen["owner"] == {"name": None, "email": None}
+
+
+def listed(ui) -> list:
+    """(name, access) of every Trip in the caller's list."""
+    body = ui.get(TRIPS).json()
+    assert body["total"] == len(body["trips"])
+    return sorted((trip["name"], trip["access"]) for trip in body["trips"])
+
+
+class TooBroadRepository(InMemoryTripRepository):
+    """A list query with a bug: it returns every Trip there is."""
+
+    async def find_all_accessible(self, user_id, verified_email):
+        return list(self._storage.values())
+
+
+class TestSharedTripsInTheList:
+
+    @pytest.mark.parametrize("login, access", [(EDITOR, "editor"), (VIEWER, "viewer")])
+    def test_a_traveler_sees_shared_trips_beside_their_own(
+        self, ui, verified, login, access
+    ):
+        team_trip(ui)
+        ui.as_user(login)
+        create_trip(ui, name="My own")
+
+        assert listed(ui) == [("Eurotrip", access), ("My own", "owner")]
+
+    def test_the_email_matches_ignoring_case_and_spaces(self, ui, verified, repo):
+        trip = create_trip(ui)
+        repo._storage[int(trip["id"])].travelers = [
+            Traveler(id="t1", name="Sam", email=" User-2@Example.COM ", role="viewer")
+        ]
+        ui.as_user(EDITOR)
+
+        assert listed(ui) == [("Eurotrip", "viewer")]
+
+    def test_a_stranger_sees_nothing(self, ui, verified):
+        team_trip(ui)
+
+        assert listed(ui.as_user(STRANGER)) == []
+
+    def test_an_unverified_email_lists_only_your_own_trips(self, ui):
+        team_trip(ui)
+
+        assert listed(ui.as_user(EDITOR)) == []
+
+    def test_a_query_that_returns_too_much_still_exposes_nothing(self, ui, verified):
+        leaky = TooBroadRepository()
+        app.dependency_overrides[get_trip_repository] = lambda: leaky
+        team_trip(ui)
+
+        assert listed(ui.as_user(STRANGER)) == []
+        assert listed(ui.as_user(VIEWER)) == [("Eurotrip", "viewer")]
+
+
+class TestOwnerDetailsOnOlderTrips:
+
+    def shared_owner(self, ui, trip: dict) -> dict:
+        ui.as_user(VIEWER)
+        return ui.get(f"{TRIPS}/{trip['id']}").json()["owner"]
+
+    def test_they_appear_once_the_owner_lists_their_trips(self, ui, verified, repo):
+        trip = team_trip(ui)
+        forget_owner_details(repo, trip)
+        assert self.shared_owner(ui, trip) == {"name": None, "email": None}
+
+        ui.as_user("user-1").get(TRIPS)
+
+        assert self.shared_owner(ui, trip) == OWNER_DETAILS
+
+    def test_a_travelers_listing_does_not_claim_the_trip(self, ui, verified, repo):
+        trip = team_trip(ui)
+        forget_owner_details(repo, trip)
+
+        ui.as_user(EDITOR).get(TRIPS)
+
+        assert self.shared_owner(ui, trip) == {"name": None, "email": None}
+
+    def test_a_login_without_a_name_keeps_the_known_one(self, ui, verified):
+        trip = team_trip(ui)
+        app.dependency_overrides[get_caller] = lambda: Caller(
+            user_id="user-1", email="new@example.com"
+        )
+
+        ui.get(TRIPS)
+
+        app.dependency_overrides[get_caller] = lambda: Caller(
+            user_id=VIEWER, verified_email=f"{VIEWER}@example.com"
+        )
+        assert self.shared_owner(ui, trip) == {
+            "name": "Name of user-1", "email": "new@example.com",
+        }
 
 
 class TestTripPlansList:
