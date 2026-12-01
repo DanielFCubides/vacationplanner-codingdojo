@@ -5,10 +5,9 @@ Each use case is tested with a mock repository. The trip returned by the
 repository is a real Trip aggregate so that the domain rules (transition
 validation, child existence) are genuinely exercised.
 
-Ownership decision (see plan §7): a trip that does not exist OR is not owned
-by the caller both surface as EntityNotFound (404), consistent with the other
-trip use cases (find_by_owner). The PRD's 403-for-non-owner is intentionally
-not implemented to preserve the anti-enumeration convention.
+Access: a trip that does not exist OR that the caller has no role on surfaces as
+EntityNotFound (404), so nobody learns which trips exist. A caller who may only
+view the trip gets PermissionDenied (403); the UI flow tests cover that.
 """
 import asyncio
 from datetime import date, datetime
