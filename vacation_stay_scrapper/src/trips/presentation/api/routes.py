@@ -45,6 +45,7 @@ from .dependencies import (
     get_add_accommodation_use_case,
     get_add_activity_use_case,
     get_add_traveler_use_case,
+    get_update_traveler_use_case,
     get_update_budget_use_case,
     get_update_flight_status_use_case,
     get_update_accommodation_status_use_case,
@@ -60,6 +61,7 @@ from ...application.use_cases.add_flight import AddFlightUseCase
 from ...application.use_cases.add_accommodation import AddAccommodationUseCase
 from ...application.use_cases.add_activity import AddActivityUseCase
 from ...application.use_cases.add_traveler import AddTravelerUseCase
+from ...application.use_cases.update_traveler import UpdateTravelerUseCase
 from ...application.use_cases.update_budget import UpdateBudgetUseCase
 from ...application.use_cases.update_accommodation_status import UpdateAccommodationStatusUseCase
 from ...application.use_cases.update_activity_status import UpdateActivityStatusUseCase
@@ -454,6 +456,36 @@ async def add_traveler(
         result = await use_case.execute(
             trip_id,
             TripMapper._traveler_from_request(request),
+            owner_id=current_user["sub"],
+            owner_email=current_user.get("email"),
+        )
+    except ValueError as e:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail=str(e)
+        )
+    return TripMapper.to_response(result)
+
+
+@router.put(
+    "/{trip_id}/travelers/{traveler_id}",
+    response_model=TripResponse,
+    summary="Update a single Traveler"
+)
+async def update_traveler(
+        trip_id: str,
+        traveler_id: str,
+        request: TravelerCreateRequest,
+        use_case: UpdateTravelerUseCase = Depends(get_update_traveler_use_case),
+        current_user: dict = Depends(get_current_user)
+) -> TripResponse:
+    """
+    Replace a Traveler's name, email and role, keeping its id. Owner only.
+    """
+    try:
+        result = await use_case.execute(
+            trip_id,
+            TripMapper._traveler_from_request(request, traveler_id=traveler_id),
             owner_id=current_user["sub"],
             owner_email=current_user.get("email"),
         )

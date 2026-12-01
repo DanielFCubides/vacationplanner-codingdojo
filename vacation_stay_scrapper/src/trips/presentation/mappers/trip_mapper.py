@@ -349,10 +349,12 @@ class TripMapper:
     # ========================================================================
     
     @staticmethod
-    def _traveler_from_request(request: TravelerCreateRequest) -> Traveler:
-        """Convert traveler request to Traveler entity"""
+    def _traveler_from_request(
+        request: TravelerCreateRequest, traveler_id: Optional[str] = None
+    ) -> Traveler:
+        """Convert traveler request to Traveler entity, new unless an id is given"""
         return Traveler(
-            id=str(uuid4()),
+            id=traveler_id or str(uuid4()),
             name=request.name,
             email=request.email,
             role=request.role,
