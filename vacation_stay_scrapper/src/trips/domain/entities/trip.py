@@ -50,6 +50,11 @@ class Trip:
     # Budget (match frontend budget structure)
     budget: Optional[Budget] = None
     
+    # How the Trip owner is shown to Travelers. Unknown for trips saved before
+    # these were stored, until the owner lists their trips.
+    owner_name: Optional[str] = None
+    owner_email: Optional[str] = None
+
     # Metadata
     created_at: Optional[date] = None
     updated_at: Optional[date] = None
