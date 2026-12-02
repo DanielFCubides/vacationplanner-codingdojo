@@ -52,9 +52,11 @@ Before applying the stack, the workflow publishes a `deployment-status` marker
 requiring manual revision. It reports changed image tags as full or partial, but
 Portainer still applies the entire Compose stack. Only after all checks pass does
 it publish `production-state` and mark the deployment verified. Incomplete
-deployments leave the marker in place, report the unverified services (or an
-unknown scope for API errors) in the job summary, and finish with manual revision
-required. Investigate and redeploy manually; there is no independent service
+container or health validation failures leave the marker in place, report the
+unverified services in the job summary, and finish with manual revision required.
+Portainer API errors, stack deployment errors, and other operational errors fail
+the job and also leave the marker in place. Investigate before retrying;
+there is no independent service
 recovery job yet. Normal builds refuse an unresolved marker or a mismatch with
 the verified production state. Registry errors when writing state require manual
 investigation, even if services appear healthy.
