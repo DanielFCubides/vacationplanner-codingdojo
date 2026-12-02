@@ -34,6 +34,10 @@ HEALTH_ATTEMPTS = 12
 HEALTH_TIMEOUT = 5
 HEALTH_DELAY = 10
 
+def portainer_error_details(error):
+    """Read only the error response body, not its headers."""
+    return error.read().decode("utf-8", errors="replace")
+
 
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
@@ -63,7 +67,8 @@ class Portainer:
             with self.opener.open(request, timeout=30) as response:
                 return json.load(response)
         except HTTPError as exc:
-            raise ValueError(f"Portainer {method} {path.split('?')[0]} failed with HTTP {exc.code}") from exc
+            details = portainer_error_details(exc)
+            raise ValueError(f"Portainer {method} {path.split('?')[0]} failed with HTTP {exc.code}: {details}") from exc
         except URLError as exc:
             raise ValueError(f"Portainer {method} {path.split('?')[0]} connection failed") from exc
 
@@ -309,16 +314,8 @@ def run_deployment(config, directory):
     summary(f"## Deployment scope\n\n{kind.capitalize()} image change; changed services: {', '.join(changed) or 'none'}. "
             "Portainer still applies the full Compose stack.")
     publish_status(config.manifest_repo, config.revision, "manual-revision-required", changed, directory)
-    try:
-        deploy(config.client, config.endpoint, config.stack_name,
-               f"https://github.com/{config.github_repo}", config.revision, manifest)
-    except AmbiguousStack:
-        raise
-    except (ValueError, OSError, KeyError, json.JSONDecodeError) as exc:
-        summary(f"## Manual revision required\n\nDeployment or verification was incomplete: {exc}. "
-                "Inspect all services and redeploy manually; production-state was not updated.")
-        output("deployed", "false")
-        return
+    deploy(config.client, config.endpoint, config.stack_name,
+           f"https://github.com/{config.github_repo}", config.revision, manifest)
 
     context = {"revision": config.revision, "registry": config.namespace,
                "digest": digest, "manifest": manifest, "changed": changed, "verified": False}
@@ -329,21 +326,15 @@ def run_deployment(config, directory):
 def run_verification(config, directory):
     """Check containers and service endpoints before authorizing state publication."""
     context = load_context(config)
-    try:
-        container_failures = check_containers(config.client, config.endpoint, config.stack_name, context["manifest"])
-        health_failures = [service for service, (port, path) in HEALTH_CHECKS.items()
-                           if not check_health(config.services_host, service, port, path)]
-        failures = sorted(set(container_failures + health_failures))
-        if failures:
-            publish_status(config.manifest_repo, config.revision, "manual-revision-required",
-                           context["changed"], directory, failures)
-            summary("## Manual revision required\n\nUnverified services: " + ", ".join(failures)
-                    + ". Inspect and redeploy manually; production-state was not updated.")
-            output("verified", "false")
-            return
-    except (ValueError, OSError, KeyError, json.JSONDecodeError) as exc:
-        summary(f"## Manual revision required\n\nVerification was incomplete: {exc}. "
-                "Inspect all services and redeploy manually; production-state was not updated.")
+    container_failures = check_containers(config.client, config.endpoint, config.stack_name, context["manifest"])
+    health_failures = [service for service, (port, path) in HEALTH_CHECKS.items()
+                       if not check_health(config.services_host, service, port, path)]
+    failures = sorted(set(container_failures + health_failures))
+    if failures:
+        publish_status(config.manifest_repo, config.revision, "manual-revision-required",
+                       context["changed"], directory, failures)
+        summary("## Manual revision required\n\nUnverified services: " + ", ".join(failures)
+                + ". Inspect and redeploy manually; production-state was not updated.")
         output("verified", "false")
         return
 
