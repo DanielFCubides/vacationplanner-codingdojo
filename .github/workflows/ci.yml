@@ -62,3 +62,7 @@ jobs:
             exit 1
           fi
           echo "Verified deployment reference: refs/tags/${tag}"
+  deploy:
+    needs: publish
+    uses: ./.github/workflows/cd.yml
+    secrets: inherit

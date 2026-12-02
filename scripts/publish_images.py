@@ -50,9 +50,15 @@ def main():
         else:
             # Fail closed if state is unavailable; do not interpret network or
             # authorization errors as a missing baseline.
+            run("oras", "pull", f"{repo}:deployment-status", "-o", str(root))
+            status = json.loads((root / "deployment-status.json").read_text())
+            if status.get("status") != "verified":
+                raise ValueError("Previous deployment requires manual revision before another build")
             run("oras", "pull", f"{repo}:production-state", "-o", str(root))
             state = json.loads((root / "production-state.json").read_text())
             current = state.get("current") or {}
+            if state.get("status") != "verified" or status.get("revision") != current.get("revision"):
+                raise ValueError("Deployment status and verified production state do not match")
             digest = current.get("manifest_digest", "")
             if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
                 raise ValueError("Invalid production-state manifest digest")
