@@ -1,12 +1,13 @@
 import {useState} from "react";
 import {inputClass, labelClass} from "./formStyles.ts";
 import FormActions from "./FormActions.tsx";
-import {Flight, FlightInput} from "../Models.ts";
+import {Flight, FlightInput, ImportedFlight} from "../Models.ts";
 import {isValidIata} from "./wizard-steps/FlightForm.tsx";
 
 interface Props {
-    // Omit to add a new flight; pass one to edit it.
+    // Omit both to add a new flight. `flight` edits one; `imported` reviews one read from a file.
     flight?: Flight;
+    imported?: ImportedFlight;
     saving: boolean;
     error: string | null;
     onSave: (values: FlightInput) => void;
@@ -22,19 +23,42 @@ const toInputValue = (time?: Date | string): string => {
 
 const toIso = (value: string): string => new Date(value).toISOString();
 
-const TripFlightForm = ({flight, saving, error, onSave, onCancel}: Props) => {
-    const [airline, setAirline] = useState(flight?.airline ?? "");
-    const [flightNumber, setFlightNumber] = useState(flight?.flightNumber ?? "");
-    const [departureAirport, setDepartureAirport] = useState(flight?.departure.airport ?? "");
-    const [departureCity, setDepartureCity] = useState(flight?.departure.city ?? "");
-    const [departureTime, setDepartureTime] = useState(toInputValue(flight?.departure.time));
-    const [arrivalAirport, setArrivalAirport] = useState(flight?.arrival.airport ?? "");
-    const [arrivalCity, setArrivalCity] = useState(flight?.arrival.city ?? "");
-    const [arrivalTime, setArrivalTime] = useState(toInputValue(flight?.arrival.time));
-    const [duration, setDuration] = useState(flight?.duration ?? "");
-    const [stops, setStops] = useState(String(flight?.stops ?? 0));
-    const [price, setPrice] = useState(flight ? String(flight.price) : "");
-    const [cabinClass, setCabinClass] = useState(flight?.cabinClass ?? "Economy");
+// What the fields start with. A flight typed by hand starts as a nonstop in Economy;
+// an imported one leaves blank whatever its file didn't state.
+const initialValues = (flight?: Flight, imported?: ImportedFlight) => {
+    const source = imported ?? flight;
+    const time = (end: "departure" | "arrival") =>
+        imported ? imported[end].time ?? "" : toInputValue(flight?.[end].time);
+    return {
+        airline: source?.airline ?? "",
+        flightNumber: source?.flightNumber ?? "",
+        departureAirport: source?.departure.airport ?? "",
+        departureCity: source?.departure.city ?? "",
+        departureTime: time("departure"),
+        arrivalAirport: source?.arrival.airport ?? "",
+        arrivalCity: source?.arrival.city ?? "",
+        arrivalTime: time("arrival"),
+        duration: source?.duration ?? "",
+        stops: String(source?.stops ?? (imported ? "" : 0)),
+        price: String(source?.price ?? ""),
+        cabinClass: source?.cabinClass ?? (imported ? "" : "Economy"),
+    };
+};
+
+const TripFlightForm = ({flight, imported, saving, error, onSave, onCancel}: Props) => {
+    const initial = initialValues(flight, imported);
+    const [airline, setAirline] = useState(initial.airline);
+    const [flightNumber, setFlightNumber] = useState(initial.flightNumber);
+    const [departureAirport, setDepartureAirport] = useState(initial.departureAirport);
+    const [departureCity, setDepartureCity] = useState(initial.departureCity);
+    const [departureTime, setDepartureTime] = useState(initial.departureTime);
+    const [arrivalAirport, setArrivalAirport] = useState(initial.arrivalAirport);
+    const [arrivalCity, setArrivalCity] = useState(initial.arrivalCity);
+    const [arrivalTime, setArrivalTime] = useState(initial.arrivalTime);
+    const [duration, setDuration] = useState(initial.duration);
+    const [stops, setStops] = useState(initial.stops);
+    const [price, setPrice] = useState(initial.price);
+    const [cabinClass, setCabinClass] = useState(initial.cabinClass);
     const [validationError, setValidationError] = useState<string | null>(null);
 
     const handleSubmit = (e: React.FormEvent) => {
@@ -133,7 +157,8 @@ const TripFlightForm = ({flight, saving, error, onSave, onCancel}: Props) => {
                 <div>
                     <label className={labelClass}>Cabin class</label>
                     <select className={inputClass} value={cabinClass}
-                            onChange={(e) => setCabinClass(e.target.value)}>
+                            onChange={(e) => setCabinClass(e.target.value)} required>
+                        {imported && <option value="" disabled>Choose…</option>}
                         <option value="Economy">Economy</option>
                         <option value="Business">Business</option>
                         <option value="First">First</option>
