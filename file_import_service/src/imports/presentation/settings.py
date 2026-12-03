@@ -1,5 +1,6 @@
 import os
 from dataclasses import dataclass
+from functools import lru_cache
 
 
 @dataclass(frozen=True)
@@ -17,3 +18,8 @@ class Settings:
             audience=os.getenv("KEYCLOAK_AUDIENCE", "account"),
             daily_limit=int(os.getenv("IMPORT_DAILY_LIMIT", "20")),
         )
+
+
+@lru_cache
+def get_settings() -> Settings:
+    return Settings.from_env()
