@@ -37,7 +37,7 @@ All variables are optional and read at build time (at startup by the dev server)
 | `VITE_KEYCLOAK_REDIRECT_URI` | `http://localhost:8000/auth/login` |
 | `VITE_KEYCLOAK_SCOPES` | `openid profile email` |
 | `VITE_TRIPS_USE_IN_MEMORY` | `false`; `true` keeps Trips in the browser's memory instead of calling the API |
-| `VITE_FILE_IMPORT_ENABLED` | `false`; `true` offers "Import from file" on a Trip's Flights tab. Needs `file-import-service` running |
+| `VITE_FILE_IMPORT_ENABLED` | `false`; `true` offers "Import from file" on a Trip's Flights tab. Needs `file-import-service` running with `FILE_IMPORT_ENABLED=true`. Docker Compose sets both from `FILE_IMPORT_ENABLED`: see [File import](../docs/development-configuration.md#file-import) |
 
 ## Layout
 

@@ -12,6 +12,7 @@ A microservices system for planning vacations — aggregating flights, stays, ac
 | `vacation-planner` | 8001 | Trip management and stay scraping |
 | `flight-service` | 8002 | Flight search (REST / gRPC / GraphQL) |
 | `recommendations` | — | Recommendation engine |
+| `file-import-service` | — | Reads booking files into Flights (off by default) |
 | `fe-client` | 3001 | React frontend |
 
 ## Local configuration
@@ -89,14 +90,24 @@ dummy-redis-password
 
 # secrets/postgres_password
 dummy-postgres-password
+
+# secrets/anthropic_api_key
+# Create it empty unless you use file import with Claude.
 ```
 
 Docker Compose mounts the Keycloak and Redis secrets for `auth-service`, the
-Redis secret for `flight-service`, and the PostgreSQL password secret for
-`vacation-planner`. The planner constructs its database connection from
+Redis secret for `flight-service`, the Redis and Anthropic secrets for
+`file-import-service`, and the PostgreSQL password secret for `vacation-planner`. The planner constructs its database connection from
 `DATABASE_HOST`, `DATABASE_USER`, `DATABASE_NAME`, and `postgres_password`.
 PostgreSQL reads the same password from the mounted secret. The
 `secrets/.gitignore` file keeps secret files out of Git.
+
+## File import (off by default)
+
+Importing Flights from a booking file stays off unless `FILE_IMPORT_ENABLED=true`
+is set, which switches on both the API and the web screens. See
+[development configuration](docs/development-configuration.md#file-import) for
+how to switch it on and try it.
 
 ## Running with Make
 
