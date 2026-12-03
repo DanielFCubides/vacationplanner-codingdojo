@@ -86,6 +86,38 @@ export type FlightInput = Omit<Flight, 'id' | 'status' | 'departure' | 'arrival'
     arrival: FlightLocationInput;
 };
 
+// A value of an imported Flight that the user should check.
+export type ImportedFlightField =
+    | 'airline' | 'flightNumber'
+    | 'departure.airport' | 'departure.city' | 'departure.time'
+    | 'arrival.airport' | 'arrival.city' | 'arrival.time'
+    | 'duration' | 'stops' | 'price' | 'cabinClass';
+
+// time is the local time as printed, YYYY-MM-DDTHH:MM.
+type ImportedEndpoint = { airport: string | null; city: string | null; time: string | null };
+
+// A Flight read from a booking file, not yet saved. null: the file doesn't say.
+export interface ImportedFlight {
+    airline: string | null;
+    flightNumber: string | null;
+    departure: ImportedEndpoint;
+    arrival: ImportedEndpoint;
+    duration: string | null;
+    stops: number | null;
+    price: number | null;  // USD
+    originalPrice: { amount: number; currency: string } | null;  // in another currency
+    cabinClass: string | null;
+    doubtfulFields: ImportedFlightField[];
+}
+
+// The file import service's job for one uploaded file.
+export interface FileImport {
+    id: string;
+    status: 'pending' | 'ready' | 'failed';
+    flights: ImportedFlight[];
+    error: string | null;
+}
+
 export interface Accommodation {
     id: string;
     name: string;
