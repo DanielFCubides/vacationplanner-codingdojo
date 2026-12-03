@@ -1,3 +1,4 @@
+import logging
 from datetime import date, timedelta
 
 from redis.asyncio import Redis
@@ -5,6 +6,8 @@ from redis.exceptions import RedisError
 
 from ...domain.exceptions import ImportUnavailable
 from ...domain.repositories.upload_counter import IUploadCounter
+
+logger = logging.getLogger(__name__)
 
 
 class RedisUploadCounter(IUploadCounter):
@@ -24,4 +27,5 @@ class RedisUploadCounter(IUploadCounter):
             await self._redis.decr(key)
             return False
         except RedisError as error:
+            logger.warning("Counting an upload failed: %s", type(error).__name__)
             raise ImportUnavailable("Importing from a file isn't available right now.") from error
