@@ -1,4 +1,8 @@
+import logging
+
 import jwt
+
+logger = logging.getLogger(__name__)
 
 
 class InvalidToken(Exception):
@@ -34,6 +38,7 @@ class KeycloakTokenValidator:
                 options={"require": ["exp", "iss", "aud", "sub"]},
             )
         except jwt.PyJWKClientConnectionError as error:
+            logger.warning("Couldn't fetch the identity provider's signing keys")
             raise IdentityProviderUnavailable from error
         except jwt.PyJWTError as error:
             raise InvalidToken from error
