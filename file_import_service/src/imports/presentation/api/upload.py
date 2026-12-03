@@ -1,4 +1,4 @@
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 
 from fastapi import HTTPException, Request
 from starlette.datastructures import UploadFile
@@ -12,7 +12,7 @@ _ONE_FILE = "Attach one file in the field `file`."
 _MAX_BODY_BYTES = MAX_UPLOAD_BYTES + 64 * 1024
 
 
-async def _capped_body(request: Request) -> AsyncIterator[bytes]:
+async def _capped_body(request: Request) -> AsyncGenerator[bytes, None]:
     received = 0
     async for chunk in request.stream():
         received += len(chunk)

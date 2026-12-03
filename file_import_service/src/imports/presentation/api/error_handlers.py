@@ -3,7 +3,7 @@ from fastapi.responses import JSONResponse
 
 from ...domain import exceptions as errors
 
-_STATUS = {
+_STATUS: dict[type[Exception], int] = {
     errors.ImportNotFound: 404,
     errors.FileTooLarge: 413,
     errors.UnsupportedFileType: 415,

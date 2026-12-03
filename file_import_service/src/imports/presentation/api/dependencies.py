@@ -1,3 +1,5 @@
+from typing import NoReturn
+
 from fastapi import Depends
 
 from ...application.use_cases.get_import import GetImportUseCase
@@ -14,7 +16,7 @@ from .auth import current_user_id
 __all__ = ["current_user_id", "get_get_import", "get_process_import", "get_start_import"]
 
 
-def _not_wired():
+def _not_wired() -> NoReturn:
     # Redis and the model arrive in a later change.
     raise ImportUnavailable("Importing from a file isn't available right now.")
 
