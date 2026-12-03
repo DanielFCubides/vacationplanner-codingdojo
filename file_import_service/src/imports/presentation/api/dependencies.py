@@ -1,5 +1,6 @@
 from functools import lru_cache
 
+import httpx
 from anthropic import AsyncAnthropic
 from fastapi import Depends
 from redis.asyncio import Redis
@@ -11,6 +12,7 @@ from ...domain.repositories.import_job_store import IImportJobStore
 from ...domain.repositories.upload_counter import IUploadCounter
 from ...domain.services.flight_extractor import IFlightExtractor
 from ...infrastructure.claude.extractor import ClaudeFlightExtractor
+from ...infrastructure.ollama.extractor import OllamaFlightExtractor
 from ...infrastructure.pdf_pages import PypdfPageCounter
 from ...infrastructure.redis.job_store import RedisImportJobStore
 from ...infrastructure.redis.upload_counter import RedisUploadCounter
@@ -39,6 +41,13 @@ def _claude(api_key: str | None) -> AsyncAnthropic | None:
     return AsyncAnthropic(api_key=api_key, timeout=90.0, max_retries=1) if api_key else None
 
 
+@lru_cache
+def _ollama(url: str) -> httpx.AsyncClient:
+    # Inside the 2 minutes a job may take. The environment's proxies are ignored:
+    # the file's text must go to this address and nowhere else.
+    return httpx.AsyncClient(base_url=url, timeout=90.0, trust_env=False)
+
+
 def get_job_store(settings: Settings = Depends(get_settings)) -> IImportJobStore:
     return RedisImportJobStore(_redis(settings))
 
@@ -48,6 +57,8 @@ def get_upload_counter(settings: Settings = Depends(get_settings)) -> IUploadCou
 
 
 def get_flight_extractor(settings: Settings = Depends(get_settings)) -> IFlightExtractor:
+    if settings.provider == "ollama":
+        return OllamaFlightExtractor(_ollama(settings.ollama_url), settings.ollama_model)
     return ClaudeFlightExtractor(_claude(settings.anthropic_api_key), settings.model)
 
 

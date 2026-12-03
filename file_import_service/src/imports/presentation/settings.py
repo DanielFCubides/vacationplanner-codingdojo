@@ -22,6 +22,14 @@ class Settings:
     redis_password: str | None = field(default=None, repr=False)
     anthropic_api_key: str | None = field(default=None, repr=False)
     model: str = "claude-opus-5-5"
+    provider: str = "claude"  # or "ollama", a local model for testing
+    ollama_url: str = "http://localhost:11434"
+    ollama_model: str = "llama3.1:8b"
+
+    def __post_init__(self):
+        # Never guess: the provider decides where a user's file is sent.
+        if self.provider not in ("claude", "ollama"):
+            raise ValueError(f"IMPORT_PROVIDER must be claude or ollama, not {self.provider!r}")
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -37,6 +45,9 @@ class Settings:
             redis_password=_secret("REDIS_PASSWORD"),
             anthropic_api_key=_secret("ANTHROPIC_API_KEY"),
             model=os.getenv("IMPORT_MODEL", "claude-opus-5-5"),
+            provider=os.getenv("IMPORT_PROVIDER", "claude"),
+            ollama_url=os.getenv("OLLAMA_URL", "http://localhost:11434"),
+            ollama_model=os.getenv("OLLAMA_MODEL", "llama3.1:8b"),
         )
 
 
