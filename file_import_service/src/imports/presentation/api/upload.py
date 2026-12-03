@@ -1,10 +1,27 @@
+from collections.abc import AsyncIterator
+
 from fastapi import HTTPException, Request
 from starlette.datastructures import UploadFile
 from starlette.formparsers import MultiPartException, MultiPartParser
 
-from ...domain.value_objects.booking_file import MAX_UPLOAD_BYTES
+from ...domain.exceptions import FileTooLarge
+from ...domain.value_objects.booking_file import MAX_UPLOAD_BYTES, MEGABYTE
 
 _ONE_FILE = "Attach one file in the field `file`."
+# Room for the multipart boundaries and headers around the largest file.
+_MAX_BODY_BYTES = MAX_UPLOAD_BYTES + 64 * 1024
+
+
+async def _capped_body(request: Request) -> AsyncIterator[bytes]:
+    received = 0
+    async for chunk in request.stream():
+        received += len(chunk)
+        if received <= _MAX_BODY_BYTES:
+            yield chunk
+    # The rest is read and dropped: answering while the proxy is still sending
+    # would reach the browser as "service unavailable".
+    if received > _MAX_BODY_BYTES:
+        raise FileTooLarge(f"The file is larger than {MAX_UPLOAD_BYTES // MEGABYTE} MB.")
 
 
 async def read_upload(request: Request) -> bytes:
@@ -12,8 +29,8 @@ async def read_upload(request: Request) -> bytes:
     if not request.headers.get("content-type", "").startswith("multipart/form-data"):
         raise HTTPException(422, _ONE_FILE)
 
-    parser = MultiPartParser(request.headers, request.stream(), max_files=1, max_fields=0)
-    parser.spool_max_size = 2 * MAX_UPLOAD_BYTES  # keep the booking file off the disk
+    parser = MultiPartParser(request.headers, _capped_body(request), max_files=1, max_fields=0)
+    parser.spool_max_size = _MAX_BODY_BYTES  # keep the booking file off the disk
     try:
         form = await parser.parse()
     except MultiPartException:
