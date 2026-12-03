@@ -1,8 +1,10 @@
 import base64
 import logging
+from typing import Any
 
 import anthropic
 from anthropic import AsyncAnthropic, transform_schema
+from anthropic.types.beta import BetaMessage, BetaOutputConfigParam
 from pydantic import ValidationError
 
 from ...domain.entities.extracted_flight import ExtractedFlight
@@ -51,15 +53,19 @@ class ClaudeFlightExtractor(IFlightExtractor):
             # Not chained: the validation error quotes what was read.
             raise ExtractionFailed(_UNREADABLE) from None
 
-    async def _ask(self, file: BookingFile):
+    async def _ask(self, file: BookingFile) -> BetaMessage:
         assert self._client is not None, "check is_configured() first"
-        attachment = {
+        attachment: Any = {  # a document or an image block
             "type": "document" if file.media_type == PDF else "image",
             "source": {
                 "type": "base64",
                 "media_type": file.media_type,
                 "data": base64.b64encode(file.content).decode(),
             },
+        }
+        output: BetaOutputConfigParam = {
+            "effort": "medium",
+            "format": {"type": "json_schema", "schema": transform_schema(Extraction)},
         }
         try:
             return await self._client.beta.messages.create(
@@ -70,10 +76,7 @@ class ClaudeFlightExtractor(IFlightExtractor):
                     "role": "user",
                     "content": [attachment, {"type": "text", "text": REQUEST}],
                 }],
-                output_config={
-                    "effort": "medium",
-                    "format": {"type": "json_schema", "schema": transform_schema(Extraction)},
-                },
+                output_config=output,
                 betas=["server-side-fallback-2026-07-01"],
                 fallbacks="default",
             )
