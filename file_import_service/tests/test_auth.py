@@ -75,3 +75,7 @@ def test_unreachable_keycloak_is_not_a_bad_token(client, validator):
     validator.keys.fetch_data = unreachable
 
     assert post(client, f"Bearer {token()}").status_code == 503
+
+
+def test_reading_a_job_needs_a_token_too(client, validator):
+    assert client.get("/api/imports/any").status_code == 401
