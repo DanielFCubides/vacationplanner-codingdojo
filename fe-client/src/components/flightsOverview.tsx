@@ -4,6 +4,8 @@ import {formatDate} from "../utils/formatDate.ts";
 import ChildStatusControl from "./ChildStatusControl.tsx";
 import TripFlightForm from "./TripFlightForm.tsx";
 import ChildSection from "./ChildSection.tsx";
+import FlightImport from "./FlightImport.tsx";
+import {FEATURE_FLAGS} from "../config/featureFlags";
 import {useSaveAction} from "../hooks/useSaveAction.ts";
 
 interface Props {
@@ -41,6 +43,10 @@ const TripFlightsOverview = ({trip, editable, onStatusChange, onFlightUpdate, on
     }, "Failed to update flight");
 
     return (
+        <div className="space-y-4">
+        {editable && FEATURE_FLAGS.FILE_IMPORT && (
+            <FlightImport key={trip.id} trip={trip} onFlightAdd={onFlightAdd}/>
+        )}
         <ChildSection
             title="Flights"
             addLabel="+ Add flight"
@@ -140,6 +146,7 @@ const TripFlightsOverview = ({trip, editable, onStatusChange, onFlightUpdate, on
                 );
             })}
         </ChildSection>
+        </div>
     );
 }
 

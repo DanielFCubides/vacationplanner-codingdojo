@@ -102,6 +102,7 @@ services:
       - "3001:3001"
     environment:
       - VITE_AUTH_BACKEND_URL=${VITE_AUTH_BACKEND_URL:-http://localhost:8000}
+      - VITE_FILE_IMPORT_ENABLED=${VITE_FILE_IMPORT_ENABLED:-false}
     volumes:
       - ./fe-client/src:/app/src
       - ./fe-client/index.html:/app/index.html
