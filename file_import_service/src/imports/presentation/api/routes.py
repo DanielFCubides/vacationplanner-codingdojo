@@ -1,8 +1,9 @@
-from fastapi import APIRouter, BackgroundTasks, Depends
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
 
 from ...application.use_cases.get_import import GetImportUseCase
 from ...application.use_cases.process_import import ProcessImportUseCase
 from ...application.use_cases.start_import import StartImportUseCase
+from ..settings import Settings, get_settings
 from .dependencies import (
     current_user_id,
     get_get_import,
@@ -12,7 +13,16 @@ from .dependencies import (
 from .schemas import ImportCreatedResponse, ImportResponse
 from .upload import read_upload
 
-router = APIRouter(prefix="/api/imports", tags=["imports"])
+
+def require_file_import(settings: Settings = Depends(get_settings)) -> None:
+    """404 while the feature is off, before the caller or the body is looked at."""
+    if not settings.enabled:
+        raise HTTPException(status_code=404)
+
+
+router = APIRouter(
+    prefix="/api/imports", tags=["imports"], dependencies=[Depends(require_file_import)]
+)
 
 
 @router.post("", status_code=202, response_model=ImportCreatedResponse)

@@ -25,6 +25,7 @@ class Settings:
     provider: str = "claude"  # or "ollama", a local model for testing
     ollama_url: str = "http://localhost:11434"
     ollama_model: str = "llama3.1:8b"
+    enabled: bool = False  # off: the import API answers as if it didn't exist
 
     def __post_init__(self):
         # Never guess: the provider decides where a user's file is sent.
@@ -48,6 +49,8 @@ class Settings:
             provider=os.getenv("IMPORT_PROVIDER", "claude"),
             ollama_url=os.getenv("OLLAMA_URL", "http://localhost:11434"),
             ollama_model=os.getenv("OLLAMA_MODEL", "llama3.1:8b"),
+            # Exactly "true", as the frontend reads its flag, so both agree.
+            enabled=os.getenv("FILE_IMPORT_ENABLED") == "true",
         )
 
 
