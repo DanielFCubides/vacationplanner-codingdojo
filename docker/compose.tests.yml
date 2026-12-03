@@ -12,3 +12,10 @@ services:
       target: tests
     volumes:
       - ../flight_service:/flight_service
+
+  file-import-tests:
+    build:
+      context: ../file_import_service
+      target: tests
+    volumes:
+      - ../file_import_service:/app

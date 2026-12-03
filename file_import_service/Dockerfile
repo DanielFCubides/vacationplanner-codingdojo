@@ -19,6 +19,17 @@ EXPOSE 8000
 CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000", "--reload"]
 
 
+FROM base AS tests
+
+COPY requirements_test.txt /tmp/requirements_test.txt
+RUN pip install --no-cache-dir -r /tmp/requirements_test.txt
+
+WORKDIR /app
+COPY . .
+CMD ["pytest"]
+
+
+# Last, so a build without a target gets this one.
 FROM base AS prod
 
 WORKDIR /app
