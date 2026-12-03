@@ -12,7 +12,7 @@ Required files:
 |---|---|
 | `secrets/keycloak_client_secret_key` | Auth service Keycloak client |
 | `secrets/postgres_password` | PostgreSQL and vacation planner |
-| `secrets/redis_password` | Redis, auth service, and flight service |
+| `secrets/redis_password` | Redis, auth service, flight service, and file import service |
 | `secrets/grafana_admin_password` | Local Grafana admin account in the optional observability stack |
 | `secrets/anthropic_api_key` | File import service. Must exist, and may be empty: imports then answer "not available" |
 

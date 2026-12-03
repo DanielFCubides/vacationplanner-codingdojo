@@ -46,7 +46,7 @@ src/
 ├── App.jsx              # routes
 ├── authContext.jsx      # who is logged in
 ├── Models.ts            # data models
-├── services/            # authService.js, TripService.ts
+├── services/            # authService.js, TripService.ts, ImportService.ts
 ├── components/          # screens, tabs, forms; wizard-steps/ for the new Trip wizard
 ├── config/              # constants, feature flags, shared option lists
 ├── hooks/
