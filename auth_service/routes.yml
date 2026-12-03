@@ -16,3 +16,9 @@ vacation-planner:
     - /api/trips/*/flights/*/status
     - /api/trips/*/accommodations/*/status
     - /api/trips/*/activities/*/status
+
+file-import:
+  main_url: http://file-import-service:8000/
+  available_routes:
+    - /api/imports
+    - /api/imports/*
