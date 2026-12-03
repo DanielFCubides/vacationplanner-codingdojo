@@ -81,6 +81,12 @@ services:
       - ANTHROPIC_API_KEY_FILE=/run/secrets/anthropic_api_key
       - IMPORT_MODEL=${IMPORT_MODEL:-claude-opus-5-5}
       - IMPORT_DAILY_LIMIT=${IMPORT_DAILY_LIMIT:-20}
+      # IMPORT_PROVIDER=ollama reads PDFs with a model on this machine, for testing.
+      - IMPORT_PROVIDER=${IMPORT_PROVIDER:-claude}
+      - OLLAMA_URL=${OLLAMA_URL:-http://host.docker.internal:11434}
+      - OLLAMA_MODEL=${OLLAMA_MODEL:-llama3.1:8b}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     secrets:
       - redis_password
       - anthropic_api_key
