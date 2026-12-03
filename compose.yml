@@ -79,6 +79,8 @@ services:
       - REDIS_PORT=6379
       - REDIS_PASSWORD_FILE=/run/secrets/redis_password
       - ANTHROPIC_API_KEY_FILE=/run/secrets/anthropic_api_key
+      # One switch for the import API and the web screens. Off by default.
+      - FILE_IMPORT_ENABLED=${FILE_IMPORT_ENABLED:-false}
       - IMPORT_MODEL=${IMPORT_MODEL:-claude-opus-5-5}
       - IMPORT_DAILY_LIMIT=${IMPORT_DAILY_LIMIT:-20}
       # IMPORT_PROVIDER=ollama reads PDFs with a model on this machine, for testing.
@@ -108,7 +110,7 @@ services:
       - "3001:3001"
     environment:
       - VITE_AUTH_BACKEND_URL=${VITE_AUTH_BACKEND_URL:-http://localhost:8000}
-      - VITE_FILE_IMPORT_ENABLED=${VITE_FILE_IMPORT_ENABLED:-false}
+      - VITE_FILE_IMPORT_ENABLED=${FILE_IMPORT_ENABLED:-false}
     volumes:
       - ./fe-client/src:/app/src
       - ./fe-client/index.html:/app/index.html
