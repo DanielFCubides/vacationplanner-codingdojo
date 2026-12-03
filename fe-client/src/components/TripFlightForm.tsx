@@ -1,7 +1,7 @@
 import {useState} from "react";
 import {inputClass, labelClass} from "./formStyles.ts";
 import FormActions from "./FormActions.tsx";
-import {Flight, FlightInput, ImportedFlight} from "../Models.ts";
+import {Flight, FlightInput, ImportedFlight, ImportedFlightField} from "../Models.ts";
 import {isValidIata} from "./wizard-steps/FlightForm.tsx";
 
 interface Props {
@@ -61,6 +61,14 @@ const TripFlightForm = ({flight, imported, saving, error, onSave, onCancel}: Pro
     const [cabinClass, setCabinClass] = useState(initial.cabinClass);
     const [validationError, setValidationError] = useState<string | null>(null);
 
+    const doubtful = new Set(imported?.doubtfulFields);
+    const label = (text: string, field: ImportedFlightField) => (
+        <label className={labelClass}>
+            {text}
+            {doubtful.has(field) && <span className="ml-1 font-semibold text-amber-700">· check this</span>}
+        </label>
+    );
+
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
         const departureCode = departureAirport.toUpperCase();
@@ -94,68 +102,74 @@ const TripFlightForm = ({flight, imported, saving, error, onSave, onCancel}: Pro
         <form onSubmit={handleSubmit} className="mt-3 space-y-3 border-t border-gray-200 pt-3">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div>
-                    <label className={labelClass}>Airline</label>
+                    {label("Airline", "airline")}
                     <input className={inputClass} value={airline}
                            onChange={(e) => setAirline(e.target.value)} required/>
                 </div>
                 <div>
-                    <label className={labelClass}>Flight number</label>
+                    {label("Flight number", "flightNumber")}
                     <input className={inputClass} value={flightNumber}
                            onChange={(e) => setFlightNumber(e.target.value)} required/>
                 </div>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div>
-                    <label className={labelClass}>Departure airport</label>
+                    {label("Departure airport", "departure.airport")}
                     <input className={inputClass} value={departureAirport} maxLength={3}
                            onChange={(e) => setDepartureAirport(e.target.value)} required/>
                 </div>
                 <div>
-                    <label className={labelClass}>Departure city</label>
+                    {label("Departure city", "departure.city")}
                     <input className={inputClass} value={departureCity}
                            onChange={(e) => setDepartureCity(e.target.value)} required/>
                 </div>
                 <div>
-                    <label className={labelClass}>Departure time</label>
+                    {label("Departure time", "departure.time")}
                     <input type="datetime-local" className={inputClass} value={departureTime}
                            onChange={(e) => setDepartureTime(e.target.value)} required/>
                 </div>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                 <div>
-                    <label className={labelClass}>Arrival airport</label>
+                    {label("Arrival airport", "arrival.airport")}
                     <input className={inputClass} value={arrivalAirport} maxLength={3}
                            onChange={(e) => setArrivalAirport(e.target.value)} required/>
                 </div>
                 <div>
-                    <label className={labelClass}>Arrival city</label>
+                    {label("Arrival city", "arrival.city")}
                     <input className={inputClass} value={arrivalCity}
                            onChange={(e) => setArrivalCity(e.target.value)} required/>
                 </div>
                 <div>
-                    <label className={labelClass}>Arrival time</label>
+                    {label("Arrival time", "arrival.time")}
                     <input type="datetime-local" className={inputClass} value={arrivalTime}
                            onChange={(e) => setArrivalTime(e.target.value)} required/>
                 </div>
             </div>
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
                 <div>
-                    <label className={labelClass}>Duration</label>
+                    {label("Duration", "duration")}
                     <input className={inputClass} value={duration}
                            onChange={(e) => setDuration(e.target.value)} required/>
                 </div>
                 <div>
-                    <label className={labelClass}>Stops</label>
+                    {label("Stops", "stops")}
                     <input type="number" min={0} className={inputClass} value={stops}
                            onChange={(e) => setStops(e.target.value)} required/>
                 </div>
                 <div>
-                    <label className={labelClass}>Price (USD)</label>
+                    {label("Price (USD)", "price")}
                     <input type="number" min={0} step="0.01" className={inputClass} value={price}
                            onChange={(e) => setPrice(e.target.value)} required/>
+                    {imported?.originalPrice && (
+                        <p className="mt-1 text-xs text-amber-700">
+                            The booking says {imported.originalPrice.amount.toLocaleString()}{" "}
+                            {imported.originalPrice.currency}
+                        </p>
+                    )}
                 </div>
                 <div>
-                    <label className={labelClass}>Cabin class</label>
+                    {label("Cabin class", "cabinClass")}
                     <select className={inputClass} value={cabinClass}
                             onChange={(e) => setCabinClass(e.target.value)} required>
                         {imported && <option value="" disabled>Choose…</option>}
@@ -168,7 +182,8 @@ const TripFlightForm = ({flight, imported, saving, error, onSave, onCancel}: Pro
             {(validationError || error) && (
                 <p className="text-sm text-red-600">{validationError || error}</p>
             )}
-            <FormActions saving={saving} onCancel={onCancel}/>
+            <FormActions saving={saving} onCancel={onCancel}
+                         cancelLabel={imported ? "Discard" : undefined}/>
         </form>
     );
 };
