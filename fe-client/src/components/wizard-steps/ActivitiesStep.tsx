@@ -1,3 +1,4 @@
+import { ACTIVITY_CATEGORIES } from '../../config/tripOptions';
 import React from 'react';
 
 interface ActivitiesStepProps {
@@ -58,12 +59,9 @@ const ActivitiesStep: React.FC<ActivitiesStepProps> = ({ data, onChange }) => {
                         className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                     >
                         <option value="">Select category...</option>
-                        <option value="Sightseeing">Sightseeing</option>
-                        <option value="Adventure">Adventure</option>
-                        <option value="Food & Dining">Food & Dining</option>
-                        <option value="Entertainment">Entertainment</option>
-                        <option value="Relaxation">Relaxation</option>
-                        <option value="Shopping">Shopping</option>
+                        {ACTIVITY_CATEGORIES.map((category) => (
+                            <option key={category} value={category}>{category}</option>
+                        ))}
                     </select>
                 </div>
             </div>

@@ -5,19 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "dev:direct": "vite --mode development --env VITE_DEFAULT_LOGIN_FLOW=direct VITE_ENABLE_STANDARD_FLOW=false",
-    "dev:standard": "vite --mode development --env VITE_DEFAULT_LOGIN_FLOW=standard VITE_ENABLE_DIRECT_FLOW=false",
-    "dev:both": "vite --mode development --env VITE_DEFAULT_LOGIN_FLOW=both VITE_SHOW_FLOW_SELECTOR=true",
-    "dev:demo": "vite --mode demo",
     "build": "vite build",
-    "build:demo": "vite build --mode demo",
     "lint": "eslint .",
     "preview": "vite preview"
   },
   "dependencies": {
-    "@faker-js/faker": "^10.1.0",
-    "axios": "^1.10.0",
-    "faker": "^5.5.3",
     "react": "^19.1.0",
     "react-dom": "^19.1.0",
     "react-router-dom": "^7.7.0"

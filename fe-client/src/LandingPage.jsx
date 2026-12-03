@@ -3,19 +3,7 @@ import lockLogo from './assets/LockLogo.png';
 import authService from './services/authService.js';
 
 const LandingPage = () => {
-  const handleGetStarted = () => {
-
-    authService.initiateStandardFlow().then(result => {
-      if (result.success && result.url) {
-        window.location.replace(result.url);
-      } else {
-        console.error('❌ Failed to get redirect URL:', result);
-      }
-    }).catch(err => {
-      console.error('❌ Failed to initiate kc flow:', err);
-      alert('Error: ' + err.message);
-    });
-  };
+  const handleGetStarted = () => window.location.replace(authService.getLoginUrl());
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-gray-50 to-gray-100 flex items-center justify-center relative overflow-hidden">

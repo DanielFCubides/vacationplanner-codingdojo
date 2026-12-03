@@ -2,43 +2,34 @@ import {useState} from "react";
 import {BudgetInput, Trip} from "../Models.ts";
 import {formatMoney} from "../utils/formatMoney.ts";
 import TripBudgetForm from "./TripBudgetForm.tsx";
+import {useSaveAction} from "../hooks/useSaveAction.ts";
 
 interface Props {
     trip: Trip;
-    editable?: boolean;
-    onBudgetUpdate?: (budget: BudgetInput) => void | Promise<void>;
+    editable: boolean;
+    onBudgetUpdate: (budget: BudgetInput) => void | Promise<void>;
 }
 
-const BudgetOverview = ({trip, editable = true, onBudgetUpdate}: Props) => {
+const BudgetOverview = ({trip, editable, onBudgetUpdate}: Props) => {
     const [editing, setEditing] = useState(false);
-    const [saving, setSaving] = useState(false);
-    const [saveError, setSaveError] = useState<string | null>(null);
-    const canEdit = editable && !!onBudgetUpdate;
+    const {saving, error, clearError, run} = useSaveAction();
 
     const {total, spent, categories} = trip.budget;
     const remaining = total - spent;
     const unallocated = total - categories.reduce((sum, c) => sum + c.planned, 0);
     const noBudget = total === 0 && categories.length === 0;
 
-    const handleSave = async (budget: BudgetInput) => {
-        setSaving(true);
-        setSaveError(null);
-        try {
-            await onBudgetUpdate?.(budget);
-            setEditing(false);
-        } catch (err) {
-            setSaveError(err instanceof Error ? err.message : "Failed to update budget");
-        } finally {
-            setSaving(false);
-        }
-    };
+    const handleSave = (budget: BudgetInput) => run(async () => {
+        await onBudgetUpdate(budget);
+        setEditing(false);
+    }, "Failed to update budget");
 
     const editButton = (
         <button
             type="button"
             onClick={() => {
                 setEditing(true);
-                setSaveError(null);
+                clearError();
             }}
             className="px-3 py-1.5 bg-blue-600 text-white text-sm rounded-md hover:bg-blue-700"
         >
@@ -50,25 +41,25 @@ const BudgetOverview = ({trip, editable = true, onBudgetUpdate}: Props) => {
         <div className="bg-white rounded-lg shadow-sm border border-gray-200 p-6">
             <div className="flex justify-between items-center mb-4">
                 <h2 className="text-xl font-bold">Budget Overview</h2>
-                {canEdit && !editing && !noBudget && editButton}
+                {editable && !editing && !noBudget && editButton}
             </div>
 
             {editing ? (
                 <TripBudgetForm
                     budget={trip.budget}
                     saving={saving}
-                    error={saveError}
+                    error={error}
                     onSave={handleSave}
                     onCancel={() => {
                         setEditing(false);
-                        setSaveError(null);
+                        clearError();
                     }}
                 />
             ) : noBudget ? (
                 <div className="text-center py-8 text-gray-500">
                     <p className="mb-1">No budget set</p>
                     {spent > 0 && <p className="text-sm mb-3">Spent so far: {formatMoney(spent)}</p>}
-                    {canEdit && <div className="mt-3">{editButton}</div>}
+                    {editable && <div className="mt-3">{editButton}</div>}
                 </div>
             ) : (
                 <>

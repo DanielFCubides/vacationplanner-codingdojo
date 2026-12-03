@@ -1,4 +1,7 @@
 import {useState} from "react";
+import {inputClass, labelClass} from "./formStyles.ts";
+import FormActions from "./FormActions.tsx";
+import {TRAVELER_ROLE_OPTIONS} from "../config/tripOptions.ts";
 import type {Traveler, TravelerInput, TravelerRole} from "../Models.ts";
 import {EMAIL_PATTERN} from "../utils/team.ts";
 
@@ -9,9 +12,6 @@ interface Props {
     onSave: (values: TravelerInput) => void;
     onCancel: () => void;
 }
-
-const inputClass = "w-full border border-gray-300 rounded-md px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500";
-const labelClass = "block text-xs text-gray-500 mb-1";
 
 const TripTravelerForm = ({traveler, saving, error, onSave, onCancel}: Props) => {
     const [name, setName] = useState(traveler?.name ?? "");
@@ -48,22 +48,14 @@ const TripTravelerForm = ({traveler, saving, error, onSave, onCancel}: Props) =>
                     <select className={inputClass} value={role}
                             onChange={(e) => setRole(e.target.value as TravelerRole)} required>
                         {!role && <option value="">Choose access…</option>}
-                        <option value="viewer">Viewer: can see everything</option>
-                        <option value="editor">Editor: can also change the plan</option>
+                        {TRAVELER_ROLE_OPTIONS.map(({value, label}) => (
+                            <option key={value} value={value}>{label}</option>
+                        ))}
                     </select>
                 </label>
             </div>
             {error && <p className="text-sm text-red-600" role="alert">{error}</p>}
-            <div className="flex gap-2">
-                <button type="submit" disabled={saving}
-                        className="px-3 py-1.5 bg-blue-600 text-white text-sm rounded-md hover:bg-blue-700 disabled:opacity-50">
-                    {saving ? "Saving…" : "Save"}
-                </button>
-                <button type="button" onClick={onCancel} disabled={saving}
-                        className="px-3 py-1.5 bg-gray-200 text-gray-700 text-sm rounded-md hover:bg-gray-300 disabled:opacity-50">
-                    Cancel
-                </button>
-            </div>
+            <FormActions saving={saving} onCancel={onCancel}/>
         </form>
     );
 };
