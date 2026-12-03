@@ -68,6 +68,13 @@ services:
       auth-service:
         condition: service_started
 
+  file-import-service:
+    build:
+      context: ./file_import_service
+      target: dev
+    volumes:
+      - ./file_import_service:/app
+
   recommendations:
     build:
       context: ./recommendations

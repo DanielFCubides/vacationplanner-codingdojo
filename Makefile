@@ -39,10 +39,10 @@ observability:
 build:
 	@if [ -n "$(strip $(SERVICE))" ]; then \
 		case "$(SERVICE)" in \
-			auth-service|vacation-planner|flight-service|recommendations|fe-client) \
+			auth-service|vacation-planner|flight-service|file-import-service|recommendations|fe-client) \
 				$(COMPOSE) -p $(PROJECT) $(MAIN_FILES) build $(if $(filter 1 true yes on,$(NO_CACHE)),--no-cache,) $(SERVICE) ;; \
 			*) \
-				printf '%s\n' 'SERVICE must be one of: auth-service, vacation-planner, flight-service, recommendations, fe-client' >&2; \
+				printf '%s\n' 'SERVICE must be one of: auth-service, vacation-planner, flight-service, file-import-service, recommendations, fe-client' >&2; \
 				exit 1 ;; \
 		esac; \
 	else \
@@ -72,14 +72,14 @@ flight-service:
 exec:
 	@if [ -n "$(strip $(SERVICE))" ]; then \
 		case "$(SERVICE)" in \
-			flight-service|vacation-planner|postgres|redis-cache|auth-service) \
+			flight-service|file-import-service|vacation-planner|postgres|redis-cache|auth-service) \
 				$(COMPOSE) -p $(PROJECT) $(MAIN_FILES) exec $(SERVICE) bash ;; \
 			*) \
-				printf '%s\n' 'SERVICE is required and must be one of: flight-service, vacation-planner, postgres, redis-cache, auth-service' >&2; \
+				printf '%s\n' 'SERVICE is required and must be one of: flight-service, file-import-service, vacation-planner, postgres, redis-cache, auth-service' >&2; \
 				exit 1 ;; \
 		esac; \
 	else \
-		printf '%s\n' 'SERVICE is required and must be one of: flight-service, vacation-planner, postgres, redis-cache, auth-service' >&2; \
+		printf '%s\n' 'SERVICE is required and must be one of: flight-service, file-import-service, vacation-planner, postgres, redis-cache, auth-service' >&2; \
 		exit 1; \
 	fi
 
