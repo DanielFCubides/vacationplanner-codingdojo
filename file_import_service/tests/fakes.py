@@ -2,6 +2,7 @@
 from io import BytesIO
 
 from pypdf import PdfWriter
+from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 
 from src.imports.domain.repositories.import_job_store import IImportJobStore
 from src.imports.domain.repositories.upload_counter import IUploadCounter
@@ -17,6 +18,26 @@ def pdf(pages: int = 1, password: str | None = None) -> bytes:
         writer.add_blank_page(width=200, height=200)
     if password is not None:
         writer.encrypt(password)
+    out = BytesIO()
+    writer.write(out)
+    return out.getvalue()
+
+
+def text_pdf(line: str) -> bytes:
+    """A one-page PDF that has this line as its text."""
+    writer = PdfWriter()
+    page = writer.add_blank_page(width=600, height=200)
+    font = DictionaryObject({
+        NameObject("/Type"): NameObject("/Font"),
+        NameObject("/Subtype"): NameObject("/Type1"),
+        NameObject("/BaseFont"): NameObject("/Helvetica"),
+    })
+    page[NameObject("/Resources")] = DictionaryObject(
+        {NameObject("/Font"): DictionaryObject({NameObject("/F1"): font})}
+    )
+    content = DecodedStreamObject()
+    content.set_data(f"BT /F1 11 Tf 20 100 Td ({line}) Tj ET".encode("latin-1"))
+    page[NameObject("/Contents")] = writer._add_object(content)
     out = BytesIO()
     writer.write(out)
     return out.getvalue()
