@@ -72,6 +72,21 @@ services:
     build:
       context: ./file_import_service
       target: dev
+    environment:
+      - KEYCLOAK_SERVER_URL=https://keycloack.dfcubidesc.com
+      - KEYCLOAK_REALM_NAME=habit-tracker
+      - REDIS_HOST=redis-cache
+      - REDIS_PORT=6379
+      - REDIS_PASSWORD_FILE=/run/secrets/redis_password
+      - ANTHROPIC_API_KEY_FILE=/run/secrets/anthropic_api_key
+      - IMPORT_MODEL=${IMPORT_MODEL:-claude-opus-5-5}
+      - IMPORT_DAILY_LIMIT=${IMPORT_DAILY_LIMIT:-20}
+    secrets:
+      - redis_password
+      - anthropic_api_key
+    depends_on:
+      redis-cache:
+        condition: service_started
     volumes:
       - ./file_import_service:/app
 
@@ -99,3 +114,5 @@ secrets:
     file: ./secrets/redis_password
   postgres_password:
     file: ./secrets/postgres_password
+  anthropic_api_key:
+    file: ./secrets/anthropic_api_key
