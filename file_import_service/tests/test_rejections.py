@@ -80,9 +80,21 @@ def test_without_a_model_key_imports_are_unavailable_and_not_counted(client, two
     assert upload(client, PNG).status_code == 202
 
 
-def test_a_service_without_its_model_and_store_says_unavailable(client):
-    for provider in (dependencies.get_job_store, dependencies.get_flight_extractor):
-        del app.dependency_overrides[provider]
+@pytest.fixture
+def fresh_settings():
+    get_settings.cache_clear()
+    yield
+    get_settings.cache_clear()
 
-    assert upload(client, PNG).status_code == 503
-    assert client.get("/api/imports/any").status_code == 503
+
+def test_an_empty_key_file_makes_imports_unavailable(client, fresh_settings, monkeypatch, tmp_path):
+    key_file = tmp_path / "anthropic_api_key"
+    key_file.write_text("\n")
+    monkeypatch.setenv("ANTHROPIC_API_KEY_FILE", str(key_file))
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-must-not-be-used")
+    del app.dependency_overrides[dependencies.get_flight_extractor]
+
+    response = upload(client, PNG)
+
+    assert response.status_code == 503
+    assert "isn't available" in response.json()["detail"]

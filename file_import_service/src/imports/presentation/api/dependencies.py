@@ -1,36 +1,54 @@
-from typing import NoReturn
+from functools import lru_cache
 
+from anthropic import AsyncAnthropic
 from fastapi import Depends
+from redis.asyncio import Redis
 
 from ...application.use_cases.get_import import GetImportUseCase
 from ...application.use_cases.process_import import ProcessImportUseCase
 from ...application.use_cases.start_import import StartImportUseCase
-from ...domain.exceptions import ImportUnavailable
 from ...domain.repositories.import_job_store import IImportJobStore
 from ...domain.repositories.upload_counter import IUploadCounter
 from ...domain.services.flight_extractor import IFlightExtractor
+from ...infrastructure.claude.extractor import ClaudeFlightExtractor
 from ...infrastructure.pdf_pages import PypdfPageCounter
+from ...infrastructure.redis.job_store import RedisImportJobStore
+from ...infrastructure.redis.upload_counter import RedisUploadCounter
 from ..settings import Settings, get_settings
 from .auth import current_user_id
 
 __all__ = ["current_user_id", "get_get_import", "get_process_import", "get_start_import"]
 
 
-def _not_wired() -> NoReturn:
-    # Redis and the model arrive in a later change.
-    raise ImportUnavailable("Importing from a file isn't available right now.")
+@lru_cache
+def _redis(settings: Settings) -> Redis:
+    # The timeouts stay below the proxy's 5 seconds.
+    return Redis(
+        host=settings.redis_host,
+        port=settings.redis_port,
+        db=settings.redis_db,
+        password=settings.redis_password,
+        socket_timeout=3,
+        socket_connect_timeout=3,
+    )
 
 
-def get_job_store() -> IImportJobStore:
-    _not_wired()
+@lru_cache
+def _claude(api_key: str | None) -> AsyncAnthropic | None:
+    # Without a key, don't let the SDK look for credentials elsewhere.
+    return AsyncAnthropic(api_key=api_key, timeout=90.0, max_retries=1) if api_key else None
 
 
-def get_upload_counter() -> IUploadCounter:
-    _not_wired()
+def get_job_store(settings: Settings = Depends(get_settings)) -> IImportJobStore:
+    return RedisImportJobStore(_redis(settings))
 
 
-def get_flight_extractor() -> IFlightExtractor:
-    _not_wired()
+def get_upload_counter(settings: Settings = Depends(get_settings)) -> IUploadCounter:
+    return RedisUploadCounter(_redis(settings))
+
+
+def get_flight_extractor(settings: Settings = Depends(get_settings)) -> IFlightExtractor:
+    return ClaudeFlightExtractor(_claude(settings.anthropic_api_key), settings.model)
 
 
 def get_start_import(
