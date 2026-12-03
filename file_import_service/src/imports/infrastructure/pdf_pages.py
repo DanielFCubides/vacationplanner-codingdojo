@@ -24,3 +24,12 @@ class PypdfPageCounter(IPdfPageCounter):
             raise
         except Exception as error:  # a damaged file can fail in many ways
             raise UnreadableFile(_UNREADABLE) from error
+
+
+def pdf_text(content: bytes) -> str:
+    """The text of every page; empty for a scan."""
+    try:
+        reader = PdfReader(BytesIO(content))
+        return "\n".join(page.extract_text() for page in reader.pages).strip()
+    except Exception:  # not chained: it can quote the file
+        raise UnreadableFile(_UNREADABLE) from None
