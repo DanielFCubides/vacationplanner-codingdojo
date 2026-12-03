@@ -8,6 +8,8 @@ interface Props {
     // Omit both to add a new flight. `flight` edits one; `imported` reviews one read from a file.
     flight?: Flight;
     imported?: ImportedFlight;
+    // A warning about what the form holds now; it doesn't stop saving.
+    warningFor?: (flightNumber: string, departureTime: string) => string | null;
     saving: boolean;
     error: string | null;
     onSave: (values: FlightInput) => void;
@@ -45,7 +47,7 @@ const initialValues = (flight?: Flight, imported?: ImportedFlight) => {
     };
 };
 
-const TripFlightForm = ({flight, imported, saving, error, onSave, onCancel}: Props) => {
+const TripFlightForm = ({flight, imported, warningFor, saving, error, onSave, onCancel}: Props) => {
     const initial = initialValues(flight, imported);
     const [airline, setAirline] = useState(initial.airline);
     const [flightNumber, setFlightNumber] = useState(initial.flightNumber);
@@ -68,6 +70,8 @@ const TripFlightForm = ({flight, imported, saving, error, onSave, onCancel}: Pro
             {doubtful.has(field) && <span className="ml-1 font-semibold text-amber-700">· check this</span>}
         </label>
     );
+
+    const warning = warningFor?.(flightNumber, departureTime);
 
     const handleSubmit = (e: React.FormEvent) => {
         e.preventDefault();
@@ -179,6 +183,7 @@ const TripFlightForm = ({flight, imported, saving, error, onSave, onCancel}: Pro
                     </select>
                 </div>
             </div>
+            {warning && <p role="alert" className="text-sm font-medium text-amber-700">{warning}</p>}
             {(validationError || error) && (
                 <p className="text-sm text-red-600">{validationError || error}</p>
             )}

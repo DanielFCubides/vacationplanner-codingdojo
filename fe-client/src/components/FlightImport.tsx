@@ -1,4 +1,4 @@
-import {FlightInput, ImportedFlight, Trip} from "../Models.ts";
+import {FlightInput, Trip} from "../Models.ts";
 import {useBookingImport} from "../hooks/useBookingImport.ts";
 import {toLocalDateString} from "../utils/formatDate.ts";
 import BookingFilePicker from "./BookingFilePicker.tsx";
@@ -7,10 +7,10 @@ import ImportedFlightCard from "./ImportedFlightCard.tsx";
 const plainNumber = (flightNumber: string) => flightNumber.replace(/[\s-]/g, "").toUpperCase();
 
 // Whether the Trip already has this flight number departing that day.
-const isInTrip = (trip: Trip, flight: ImportedFlight): boolean => {
-    const day = flight.departure.time?.slice(0, 10);
-    if (!flight.flightNumber || !day) return false;
-    const number = plainNumber(flight.flightNumber);
+const isInTrip = (trip: Trip, flightNumber: string, departureTime: string): boolean => {
+    const day = departureTime.slice(0, 10);
+    if (!flightNumber || !day) return false;
+    const number = plainNumber(flightNumber);
     return trip.flights.some((saved) => plainNumber(saved.flightNumber) === number
         && toLocalDateString(new Date(saved.departure.time)) === day);
 };
@@ -37,7 +37,7 @@ const FlightImport = ({trip, onFlightAdd}: Props) => {
                 <ImportedFlightCard
                     key={key}
                     flight={flight}
-                    duplicate={isInTrip(trip, flight)}
+                    isDuplicate={(number, time) => isInTrip(trip, number, time)}
                     onSave={onFlightAdd}
                     onDone={() => done(key)}
                 />
