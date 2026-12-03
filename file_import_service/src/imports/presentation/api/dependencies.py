@@ -1,5 +1,6 @@
 from fastapi import Depends
 
+from ...application.use_cases.get_import import GetImportUseCase
 from ...application.use_cases.process_import import ProcessImportUseCase
 from ...application.use_cases.start_import import StartImportUseCase
 from ...domain.exceptions import ImportUnavailable
@@ -10,7 +11,7 @@ from ...infrastructure.pdf_pages import PypdfPageCounter
 from ..settings import Settings, get_settings
 from .auth import current_user_id
 
-__all__ = ["current_user_id", "get_process_import", "get_start_import"]
+__all__ = ["current_user_id", "get_get_import", "get_process_import", "get_start_import"]
 
 
 def _not_wired():
@@ -44,3 +45,7 @@ def get_process_import(
     extractor: IFlightExtractor = Depends(get_flight_extractor),
 ) -> ProcessImportUseCase:
     return ProcessImportUseCase(jobs, extractor)
+
+
+def get_get_import(jobs: IImportJobStore = Depends(get_job_store)) -> GetImportUseCase:
+    return GetImportUseCase(jobs)
