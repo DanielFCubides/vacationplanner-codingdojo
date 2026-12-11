@@ -189,10 +189,13 @@ def main():
         if args.phase == "plan":
             plan = create_plan(repo, namespace, revision, root)
             print("Build plan:", ", ".join(plan["selected"]) or "no image changes")
-            with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-                output.write("plan=" + json.dumps(plan, separators=(",", ":")) + "\n")
+            Path(os.environ["PLAN_PATH"]).write_text(json.dumps(plan, sort_keys=True) + "\n")
         else:
-            plan = json.loads(os.environ["BUILD_PLAN"])
+            path = Path(os.environ["PLAN_PATH"])
+            try:
+                plan = json.loads(path.read_text())
+            except (OSError, json.JSONDecodeError) as exc:
+                raise ValueError("Build plan artifact is missing or invalid") from exc
             validate_plan(plan, namespace, revision)
             if args.phase == "build":
                 if not args.service:
