@@ -3,6 +3,9 @@
 `.github/workflows/ci.yml` runs on pushes to `main`. It plans changes once,
 builds service images in parallel matrix jobs, then publishes a build mapping as an OCI artifact in
 `<DOCKER_HUB_REGISTRY_SEBAS>/vacation-planner-manifests:build-<full-sha>`.
+The plan is passed to build and publish jobs as a workflow artifact, avoiding
+GitHub's secret-masking rules for job outputs. It contains only the revision,
+registry namespace, selected services, and image tags—not credentials.
 There is no test workflow yet. After publishing, CI calls the reusable
 `.github/workflows/deploy.yml` Continuous Deployment workflow. Deployment,
 verification, and publishing verified production state are separate steps.

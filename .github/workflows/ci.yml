@@ -30,9 +30,13 @@ jobs:
         env:
           DOCKER_HUB_REGISTRY_SEBAS: ${{ vars.DOCKER_HUB_REGISTRY_SEBAS }}
           MANIFEST_BOOTSTRAP: ${{ vars.MANIFEST_BOOTSTRAP }}
+          PLAN_PATH: ${{ runner.temp }}/build-plan.json
         run: python3 scripts/publish_images.py plan
-    outputs:
-      plan: ${{ steps.plan.outputs.plan }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: production-build-plan
+          path: ${{ runner.temp }}/build-plan.json
+          if-no-files-found: error
   build:
     needs: plan
     runs-on: ubuntu-24.04-arm
@@ -43,6 +47,10 @@ jobs:
         service: [auth-service, vacation-planner, flight-service, fe-client]
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: production-build-plan
+          path: ${{ runner.temp }}
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
@@ -57,7 +65,7 @@ jobs:
       - name: Build or reuse service image
         env:
           SERVICE: ${{ matrix.service }}
-          BUILD_PLAN: ${{ needs.plan.outputs.plan }}
+          PLAN_PATH: ${{ runner.temp }}/build-plan.json
           DOCKER_HUB_REGISTRY_SEBAS: ${{ vars.DOCKER_HUB_REGISTRY_SEBAS }}
           VITE_AUTH_BACKEND_URL: ${{ vars.VITE_AUTH_BACKEND_URL }}
           VITE_KEYCLOAK_URL: ${{ vars.VITE_KEYCLOAK_URL }}
@@ -72,6 +80,10 @@ jobs:
     environment: production
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: production-build-plan
+          path: ${{ runner.temp }}
       - uses: oras-project/setup-oras@v1
       - name: Authenticate to Docker Hub
         env:
@@ -80,7 +92,7 @@ jobs:
         run: printf '%s' "$DOCKER_PASSWORD" | oras login docker.io -u "$DOCKER_USERNAME" --password-stdin
       - name: Publish build manifest
         env:
-          BUILD_PLAN: ${{ needs.plan.outputs.plan }}
+          PLAN_PATH: ${{ runner.temp }}/build-plan.json
           DOCKER_HUB_REGISTRY_SEBAS: ${{ vars.DOCKER_HUB_REGISTRY_SEBAS }}
         run: python3 scripts/publish_images.py publish
       - name: Create immutable deployment reference
