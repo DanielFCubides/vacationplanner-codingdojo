@@ -13,7 +13,6 @@ ROOT = Path("/opt/vacation-planner")
 # Numeric ID of the host's dedicated vacation-secrets group.
 SECRET_GROUP = 10001
 ALLOWED = {
-    "config/auth-service.env", "config/vacation-planner.env", "config/flight-service.env", "config/fe-client.env",
     "secrets/keycloak_client_secret_key", "secrets/postgres_password", "secrets/redis_password",
 }
 
@@ -33,13 +32,13 @@ def check_secret_access(path):
 def main():
     payload = json.load(sys.stdin)
     files = payload.get("files")
-    if not isinstance(files, dict) or not files or not set(files) <= ALLOWED or type(payload.get("validate_only")) is not bool:
+    if not isinstance(files, dict) or not set(files) <= ALLOWED or type(payload.get("validate_only")) is not bool:
         raise ValueError("Invalid sync payload")
     if os.geteuid() == 0:
         raise ValueError("Sync must run as the unprivileged directory owner")
     if SECRET_GROUP not in os.getgroups() and SECRET_GROUP != os.getegid():
         raise ValueError(f"Sync user must belong to group {SECRET_GROUP}; reconnect after updating group membership")
-    for path in (ROOT, ROOT / "config", ROOT / "secrets", ROOT / "backups"):
+    for path in (ROOT, ROOT / "secrets", ROOT / "backups"):
         check_directory(path)
     for path in (ROOT, ROOT / "secrets"):
         check_secret_access(path)

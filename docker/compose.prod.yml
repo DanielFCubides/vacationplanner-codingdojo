@@ -1,8 +1,16 @@
 services:
   auth-service:
     image: ${DOCKER_HUB_REGISTRY_SEBAS:?Set DOCKER_HUB_REGISTRY_SEBAS}/auth-service:${AUTH_SERVICE_TAG:?Set AUTH_SERVICE_TAG}
-    env_file:
-      - /opt/vacation-planner/config/auth-service.env
+    environment:
+      KEYCLOAK_SERVER_URL: ${KEYCLOAK_SERVER_URL:?required}
+      KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:?required}
+      KEYCLOAK_REALM_NAME: ${KEYCLOAK_REALM_NAME:?required}
+      FRONTEND_URL: ${FRONTEND_URL:?required}
+      KEYCLOAK_REDIRECT_URI: ${KEYCLOAK_REDIRECT_URI:?required}
+      REDIS_HOST: ${REDIS_HOST:?required}
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      KEYCLOAK_CLIENT_SECRET_FILE: /run/secrets/keycloak_client_secret_key
+      REDIS_PASSWORD_FILE: /run/secrets/redis_password
     group_add:
       - "10001"
     secrets:
@@ -13,8 +21,15 @@ services:
 
   vacation-planner:
     image: ${DOCKER_HUB_REGISTRY_SEBAS:?Set DOCKER_HUB_REGISTRY_SEBAS}/vacation-planner:${VACATION_PLANNER_TAG:?Set VACATION_PLANNER_TAG}
-    env_file:
-      - /opt/vacation-planner/config/vacation-planner.env
+    environment:
+      POSTGRES_HOST: ${POSTGRES_HOST:?required}
+      POSTGRES_PORT: ${POSTGRES_PORT:-5432}
+      POSTGRES_USER: ${POSTGRES_USER:?required}
+      POSTGRES_DB: ${POSTGRES_DB:?required}
+      KEYCLOAK_BASE_URL: ${KEYCLOAK_BASE_URL:?required}
+      KEYCLOAK_REALM: ${KEYCLOAK_REALM:?required}
+      KEYCLOAK_CLIENT_ID: ${KEYCLOAK_CLIENT_ID:?required}
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres_password
     group_add:
       - "10001"
     secrets:
@@ -24,8 +39,12 @@ services:
 
   flight-service:
     image: ${DOCKER_HUB_REGISTRY_SEBAS:?Set DOCKER_HUB_REGISTRY_SEBAS}/flight-service:${FLIGHT_SERVICE_TAG:?Set FLIGHT_SERVICE_TAG}
-    env_file:
-      - /opt/vacation-planner/config/flight-service.env
+    environment:
+      SERVER: rest
+      SELENIUM_REMOTE_URL: ${SELENIUM_REMOTE_URL:?required}
+      REDIS_HOST: ${REDIS_HOST:?required}
+      REDIS_PORT: ${REDIS_PORT:-6379}
+      REDIS_PASSWORD_FILE: /run/secrets/redis_password
     group_add:
       - "10001"
     secrets:
@@ -35,8 +54,6 @@ services:
 
   fe-client:
     image: ${DOCKER_HUB_REGISTRY_SEBAS:?Set DOCKER_HUB_REGISTRY_SEBAS}/fe-client:${FE_CLIENT_TAG:?Set FE_CLIENT_TAG}
-    env_file:
-      - /opt/vacation-planner/config/fe-client.env
     ports:
       - "3001:80"
 

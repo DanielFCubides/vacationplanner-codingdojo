@@ -1,10 +1,15 @@
 # Production configuration sync
 
 The manually dispatched **Synchronize production configuration** workflow in
-`.github/workflows/sync-env.yml` writes configuration only; it does not build
-images, update Portainer, restart containers, or verify application readiness.
-The existing `docker-image.yml` workflow remains separate and unchanged; its
-build and deployment behavior will be revised in a later phase.
+`.github/workflows/sync-env.yml` synchronizes secret files on the Docker endpoint.
+After a successful non-validation run it calls the reusable
+`.github/workflows/deploy.yml` to redeploy the current verified manifest. A
+validation-only run neither changes files nor deploys. Sync failures stop deploy.
+Portainer Server stores non-secret stack variables separately from these files.
+The current verified deployment must already use a Git tag containing the
+updated Compose file. Deploy that revision through the build workflow first.
+Manual redeploy refuses an unverified or mismatched current stack and does not
+repair an unresolved deployment status automatically.
 
 ## Provisioning
 
@@ -13,10 +18,10 @@ The dedicated group is named **`vacation-secrets`** and has numeric GID
 container's primary or supplementary group must use that GID; the container
 does not need the group name to exist locally.
 
-An administrator must prepare `/opt/vacation-planner` and its `config`,
-`secrets`, and `backups` directories owned by the SSH account (`ubuntu` for the
+An administrator must prepare `/opt/vacation-planner` and its
+`secrets` and `backups` directories owned by the SSH account (`ubuntu` for the
 current server). Set the root and `secrets` directories to group ID `10001` with
-mode `0710`, and set `config` and `backups` to mode `0700`. Create an
+mode `0710`, and set `backups` to mode `0700`. Create an
 SSH-account-owned `0600` `/opt/vacation-planner/.sync.lock` file. The SSH account
 must belong to `vacation-secrets` (and reconnect after group membership changes), and
 the server must have Python 3 installed. Do not grant it root privileges just
@@ -24,8 +29,8 @@ for this workflow.
 The workflow fails closed if it cannot verify these requirements. Restrict SSH
 access and protect the GitHub `production` environment with approvals.
 
-Secrets are owned by the SSH account, group `10001`, with mode `0640`; env files
-are owner-only (`0600`). UID 10001 can read secrets **only when the container process
+Secrets are owned by the SSH account, group `10001`, with mode `0640`.
+UID 10001 can read secrets **only when the container process
 also belongs to group 10001** (as its primary or supplementary group). UID and
 GID are separate: verify the image's actual group and, if needed, configure
 `group_add: ["10001"]` in the future production Compose file. Account for user
@@ -45,8 +50,8 @@ proceeding; do not rename or repurpose another group's ID.
 sudo usermod -aG vacation-secrets ubuntu
 sudo chown ubuntu:vacation-secrets /opt/vacation-planner /opt/vacation-planner/secrets
 sudo chmod 0710 /opt/vacation-planner /opt/vacation-planner/secrets
-sudo chown ubuntu /opt/vacation-planner/config /opt/vacation-planner/backups
-sudo chmod 0700 /opt/vacation-planner/config /opt/vacation-planner/backups
+sudo chown ubuntu /opt/vacation-planner/backups
+sudo chmod 0700 /opt/vacation-planner/backups
 sudo install -o ubuntu -m 0600 /dev/null /opt/vacation-planner/.sync.lock
 ```
 
@@ -70,18 +75,16 @@ the SSH session and check `id` for group `10001` before running validation.
 | Secret | `POSTGRES_PASSWORD` | Vacation planner database password |
 | Secret | `REDIS_SECRET` | Shared Redis password |
 
-Required values must be non-empty single-line strings. Env-file values cannot
-contain single quotes or backslashes. Values are never passed as SSH command
+Required values must be non-empty single-line strings. Values are never passed as SSH command
 arguments. SSH uses the pinned known-hosts file, not trust-on-first-use.
 
 ## File mapping and operation
 
-Each selection writes `config/<service>.env` for `auth-service`,
-`vacation-planner`, `flight-service`, or `fe-client`. The frontend env file is
-empty: Vite settings are embedded at image build time, not read from runtime
-env files. Auth writes `secrets/keycloak_client_secret_key` and
+No service env files are generated. Frontend Vite settings are embedded at
+image build time. Auth writes `secrets/keycloak_client_secret_key` and
 `secrets/redis_password`; vacation planner writes `secrets/postgres_password`;
-flight writes `secrets/redis_password`. Redis is shared: changing that file
+flight writes `secrets/redis_password`; the frontend selection writes no files.
+Redis is shared: changing that file
 affects both auth and flight when they are later recreated. Synchronizing a
 single service can therefore change a secret used by another service.
 
@@ -96,7 +99,7 @@ receive updated environment values until recreated.
 Backups under `/opt/vacation-planner/backups/` contain sensitive values; restrict
 access and establish retention and encrypted off-host recovery separately.
 To recover, an administrator should inspect the appropriate protected backup,
-restore env files owned by the sync account with mode `0600`, and secret files
+restore secret files
 owned by the sync account with group `10001` and mode `0640`, then use the
 future deployment process to recreate affected containers. Coordinate secret
 rotation with the external PostgreSQL, Redis, or Keycloak provider first; sync

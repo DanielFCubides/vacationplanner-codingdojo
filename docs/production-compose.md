@@ -1,8 +1,8 @@
 # Production Compose stack
 
 `docker/compose.prod.yml` defines only the four application services. It uses
-prebuilt Docker Hub images, the configuration files provisioned by the manual
-sync workflow, and file-backed secrets. It does not define infrastructure or
+prebuilt Docker Hub images, Portainer stack variables, and file-backed secrets.
+It does not define infrastructure or
 development bind mounts. See `docs/production-config-sync.md` for the server
 setup and required service configuration.
 
@@ -12,19 +12,18 @@ The Compose process must receive `DOCKER_HUB_REGISTRY_SEBAS`,
 `AUTH_SERVICE_TAG`, `VACATION_PLANNER_TAG`, `FLIGHT_SERVICE_TAG`, and
 `FE_CLIENT_TAG` for interpolation. Supply the Docker Hub namespace in the
 registry variable and immutable commit-SHA tags in the service variables. These
-are Compose interpolation variables, not values read from the service
-`env_file` entries. A later deployment phase will provide them to Portainer.
+are Compose interpolation variables supplied to Portainer by the deploy workflow.
 
-The stack reads `/opt/vacation-planner/config/<service>.env` and the required
-files in `/opt/vacation-planner/secrets/` on the Docker host. Provision and sync
-all four service files before deployment. Portainer and the Docker daemon must
-be able to access the files, and secret-consuming containers join supplementary
+Portainer Server stores non-secret stack variables with its stack data and uses
+them to interpolate the Compose file. Secret files remain under
+`/opt/vacation-planner/secrets/` on the Docker endpoint host. Provision and sync
+them before deployment. Secret-consuming containers join supplementary
 GID `10001` (`vacation-secrets`). Verify file permissions and secret access on
 the target Docker host, including any user-namespace remapping.
 
 `fe-client` serves static files on container port 80. Its `VITE_*` settings are
-embedded at image build time; its synced runtime env file cannot alter the
-bundle. Ensure the future image build supplies browser-reachable public URLs and
+embedded at image build time; runtime stack variables cannot alter the
+bundle. Supply browser-reachable public URLs to the image build and
 does not put secrets into the bundle.
 
 ## Networking and exposure
@@ -49,17 +48,19 @@ currently targets `flights:8000`, which does not match this stack's
 
 ## Local syntax validation
 
-With Docker Compose supporting `--no-env-resolution`, validate the Compose
-model without the production env files or real image tags:
+Validate the Compose model with placeholder non-secret values and image tags:
 
 ```sh
 DOCKER_HUB_REGISTRY_SEBAS=example \
 AUTH_SERVICE_TAG=placeholder VACATION_PLANNER_TAG=placeholder \
 FLIGHT_SERVICE_TAG=placeholder FE_CLIENT_TAG=placeholder \
-docker compose -f docker/compose.prod.yml config --no-env-resolution --quiet
+KEYCLOAK_SERVER_URL=http://example KEYCLOAK_CLIENT_ID=example KEYCLOAK_REALM_NAME=example \
+FRONTEND_URL=http://example KEYCLOAK_REDIRECT_URI=http://example \
+REDIS_HOST=example POSTGRES_HOST=example POSTGRES_USER=example POSTGRES_DB=example \
+KEYCLOAK_BASE_URL=http://example KEYCLOAK_REALM=example SELENIUM_REMOTE_URL=http://example \
+docker compose -f docker/compose.prod.yml config --quiet
 ```
 
 This checks the Compose model only; it does not validate server-side file
 contents, host connectivity, image availability, container permissions, or
-application behavior. Image publishing, Portainer Git-stack updates, and
-redeployment remain future phases.
+application behavior.
