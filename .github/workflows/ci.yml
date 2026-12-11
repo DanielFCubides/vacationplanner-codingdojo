@@ -12,32 +12,77 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  publish:
+  plan:
     runs-on: ubuntu-24.04-arm
     environment: production
     steps:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+      - uses: oras-project/setup-oras@v1
+      - name: Authenticate to Docker Hub
+        env:
+          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME_SEBAS }}
+          DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD_SEBAS }}
+        run: printf '%s' "$DOCKER_PASSWORD" | oras login docker.io -u "$DOCKER_USERNAME" --password-stdin
+      - name: Prepare build plan
+        id: plan
+        env:
+          DOCKER_HUB_REGISTRY_SEBAS: ${{ vars.DOCKER_HUB_REGISTRY_SEBAS }}
+          MANIFEST_BOOTSTRAP: ${{ vars.MANIFEST_BOOTSTRAP }}
+        run: python3 scripts/publish_images.py plan
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+  build:
+    needs: plan
+    runs-on: ubuntu-24.04-arm
+    environment: production
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [auth-service, vacation-planner, flight-service, fe-client]
+    steps:
+      - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
       - uses: docker/login-action@v3
         with:
           username: ${{ secrets.DOCKER_USERNAME_SEBAS }}
           password: ${{ secrets.DOCKER_PASSWORD_SEBAS }}
       - uses: oras-project/setup-oras@v1
-      - name: Build and publish manifest
+      - name: Authenticate ORAS
         env:
-          DOCKER_HUB_REGISTRY_SEBAS: ${{ vars.DOCKER_HUB_REGISTRY_SEBAS }}
           DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME_SEBAS }}
           DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD_SEBAS }}
+        run: printf '%s' "$DOCKER_PASSWORD" | oras login docker.io -u "$DOCKER_USERNAME" --password-stdin
+      - name: Build or reuse service image
+        env:
+          SERVICE: ${{ matrix.service }}
+          BUILD_PLAN: ${{ needs.plan.outputs.plan }}
+          DOCKER_HUB_REGISTRY_SEBAS: ${{ vars.DOCKER_HUB_REGISTRY_SEBAS }}
           VITE_AUTH_BACKEND_URL: ${{ vars.VITE_AUTH_BACKEND_URL }}
           VITE_KEYCLOAK_URL: ${{ vars.VITE_KEYCLOAK_URL }}
           VITE_KEYCLOAK_REALM: ${{ vars.VITE_KEYCLOAK_REALM }}
           VITE_KEYCLOAK_CLIENT_ID: ${{ vars.VITE_KEYCLOAK_CLIENT_ID }}
           VITE_KEYCLOAK_REDIRECT_URI: ${{ vars.VITE_KEYCLOAK_REDIRECT_URI }}
           VITE_KEYCLOAK_SCOPES: ${{ vars.VITE_KEYCLOAK_SCOPES }}
-          MANIFEST_BOOTSTRAP: ${{ vars.MANIFEST_BOOTSTRAP }}
-        run: python3 scripts/publish_images.py
+        run: python3 scripts/publish_images.py build --service "$SERVICE"
+  publish:
+    needs: [plan, build]
+    runs-on: ubuntu-24.04-arm
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oras-project/setup-oras@v1
+      - name: Authenticate to Docker Hub
+        env:
+          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME_SEBAS }}
+          DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD_SEBAS }}
+        run: printf '%s' "$DOCKER_PASSWORD" | oras login docker.io -u "$DOCKER_USERNAME" --password-stdin
+      - name: Publish build manifest
+        env:
+          BUILD_PLAN: ${{ needs.plan.outputs.plan }}
+          DOCKER_HUB_REGISTRY_SEBAS: ${{ vars.DOCKER_HUB_REGISTRY_SEBAS }}
+        run: python3 scripts/publish_images.py publish
       - name: Create immutable deployment reference
         env:
           GH_TOKEN: ${{ github.token }}

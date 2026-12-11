@@ -1,7 +1,7 @@
 # Production image publishing
 
-`.github/workflows/ci.yml` runs on pushes to `main`. It builds production image
-targets independently and publishes a build mapping as an OCI artifact in
+`.github/workflows/ci.yml` runs on pushes to `main`. It plans changes once,
+builds service images in parallel matrix jobs, then publishes a build mapping as an OCI artifact in
 `<DOCKER_HUB_REGISTRY_SEBAS>/vacation-planner-manifests:build-<full-sha>`.
 There is no test workflow yet. After publishing, CI calls the reusable
 `.github/workflows/deploy.yml` Continuous Deployment workflow. Deployment,
@@ -68,8 +68,11 @@ recovery job yet. Normal builds refuse an unresolved marker or a mismatch with
 the verified production state. Registry errors when writing state require manual
 investigation, even if services appear healthy.
 
-For the first run only, set `MANIFEST_BOOTSTRAP=true`: all four images are built
-and a complete mapping is published. Bootstrap ignores any prior state, so remove
+When no production state or deployment status exists, all four services are
+selected. Only an explicit registry manifest-unknown response counts as absent;
+access and network failures stop the build. For an explicit initial bootstrap,
+set `MANIFEST_BOOTSTRAP=true`: all four images are selected.
+Bootstrap ignores any prior state, so remove
 or set the variable to `false` before later builds. Bootstrap bypasses the
 baseline and deployment-status checks and must never be used to bypass manual
 revision. Restrict access to this variable and registry writes. Registry tags
@@ -86,9 +89,15 @@ therefore cause subsequent builds to rebuild all changes since the rolled-back
 revision. If the baseline cannot be read or verified the build fails rather than
 assuming tags. The manifest records a full SHA revision and four SHA tags.
 
-The Docker Hub `build-*` immutable tag rule protects build artifacts. A rerun of
-the same commit currently fails when its manifest tag already exists; investigate
-the existing artifact rather than disabling the rule. Image tags also need
+Each successful build writes an OCI record tagged `image-<service>-<full-sha>`
+containing the pushed image digest. A rerun verifies the record and image digest
+before reusing the image; a failed service does not prevent other matrix jobs
+finishing. The combined build manifest is published only when all selected
+services have verified records. A matching existing build manifest is reused;
+a mismatch fails. If an image was pushed but the job failed before writing its
+record, the workflow fails closed and requires manual investigation instead of
+overwriting the image. Protect `image-*` and `build-*` tags with registry
+immutability rules, and restrict who can write them. Image tags also need
 registry-side immutability policies if available: the build workflow alone does
 not prevent a writer from replacing an application image tag. Treat registry
 credentials and access controls accordingly. Docker Hub OCI artifact support and
