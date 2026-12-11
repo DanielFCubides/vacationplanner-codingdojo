@@ -33,6 +33,45 @@ HEALTH_CHECKS = {
 HEALTH_ATTEMPTS = 12
 HEALTH_TIMEOUT = 5
 HEALTH_DELAY = 10
+RUNTIME_VARIABLES = (
+    "KEYCLOAK_SERVER_URL", "KEYCLOAK_CLIENT_ID", "KEYCLOAK_REALM_NAME",
+    "FRONTEND_URL", "KEYCLOAK_REDIRECT_URI", "REDIS_HOST", "KEYCLOAK_BASE_URL",
+    "KEYCLOAK_REALM", "POSTGRES_HOST", "POSTGRES_USER", "POSTGRES_DB",
+    "SELENIUM_REMOTE_URL",
+)
+OPTIONAL_VARIABLES = {"REDIS_PORT": "6379", "POSTGRES_PORT": "5432"}
+
+
+def runtime_environment():
+    values = {}
+    for name in RUNTIME_VARIABLES:
+        value = os.environ.get(name, "")
+        if not value.strip() or any(char in value for char in "\r\n\0"):
+            raise ValueError(f"Missing or invalid runtime variable: {name}")
+        values[name] = value
+    for name, default in OPTIONAL_VARIABLES.items():
+        value = os.environ.get(name) or default
+        if not value.isdigit() or not 1 <= int(value) <= 65535:
+            raise ValueError(f"Invalid port: {name}")
+        values[name] = value
+    return values
+
+
+def merge_environment(existing, managed):
+    if not isinstance(existing, list):
+        raise ValueError("Invalid existing Portainer stack environment")
+    values = {}
+    for pair in existing:
+        if not isinstance(pair, dict) or not isinstance(pair.get("name"), str) or not isinstance(pair.get("value"), str):
+            raise ValueError("Invalid existing Portainer stack environment entry")
+        name = pair["name"]
+        if name in values:
+            raise ValueError("Duplicate Portainer stack environment variable")
+        if re.search(r"PASSWORD|SECRET|TOKEN|API_KEY", name, re.I) and not name.upper().endswith("_FILE"):
+            raise ValueError("Existing stack environment contains a potentially secret value; move it to a secret file")
+        values[name] = pair["value"]
+    values.update(managed)
+    return [{"name": name, "value": value} for name, value in values.items()]
 
 def portainer_error_details(error):
     """Read only the error response body, not its headers."""
@@ -67,25 +106,31 @@ class Portainer:
             with self.opener.open(request, timeout=30) as response:
                 return json.load(response)
         except HTTPError as exc:
-            details = portainer_error_details(exc)
+            details = portainer_error_details(exc).replace(self.token, "[REDACTED]")
             raise ValueError(f"Portainer {method} {path.split('?')[0]} failed with HTTP {exc.code}: {details}") from exc
         except URLError as exc:
             raise ValueError(f"Portainer {method} {path.split('?')[0]} connection failed") from exc
 
 
-def deploy(client, endpoint, name, repository, revision, manifest, timeout=600):
+def deploy(client, endpoint, name, repository, revision, manifest, timeout=600, current_only=False):
     ref = f"refs/tags/deploy-{revision}"
     env = [{"name": "DOCKER_HUB_REGISTRY_SEBAS", "value": manifest["registry"]}]
-    env += [{"name": variable, "value": manifest["images"][service]}
-            for service, variable in IMAGE_VARIABLES.items()]
-    filters = urlencode({"filters": json.dumps({"EndpointID": endpoint})})
-    stacks = client.request("GET", f"/stacks?{filters}")
+    env += [
+        {"name": variable, "value": manifest["images"][service]}
+        for service, variable in IMAGE_VARIABLES.items()
+    ]
+    env += [{"name": key, "value": value} for key, value in runtime_environment().items()]
+    stacks = client.request("GET", "/stacks")
     if not isinstance(stacks, list):
         raise ValueError("Invalid Portainer stack list")
     matches = [s for s in stacks if s.get("Name") == name and s.get("EndpointId") == endpoint]
     if len(matches) > 1:
         raise AmbiguousStack("Multiple matching stacks found; refusing deployment")
     if not matches:
+        if any(s.get("Name") == name for s in stacks):
+            raise ValueError("A stack with this name exists on a different endpoint")
+        if current_only:
+            raise ValueError("Cannot redeploy current manifest: stack does not exist on the target endpoint")
         payload = {"Name": name, "RepositoryURL": repository,
                    "RepositoryReferenceName": ref, "ComposeFile": COMPOSE_FILE,
                    "RepositoryAuthentication": False, "Env": env}
@@ -106,6 +151,9 @@ def deploy(client, endpoint, name, repository, revision, manifest, timeout=600):
                 or not isinstance(repo, str) or repo.rstrip("/").removesuffix(".git") != repository.removesuffix(".git")
                 or path != COMPOSE_FILE):
             raise ValueError("Existing stack does not match the expected Git repository, Compose path, or endpoint")
+        if current_only and (info.get("ConfigHash") != revision or info.get("ReferenceName") != ref):
+            raise ValueError("Current stack revision does not match verified production state")
+        env = merge_environment(stack.get("Env") or [], {item["name"]: item["value"] for item in env})
         payload = {"RepositoryReferenceName": ref, "Env": env, "RepullImageAndRedeploy": True}
         stack = client.request("PUT", f"/stacks/{stack_id}/git/redeploy?endpointId={endpoint}", payload)
         print("Redeploying Git-backed stack")
@@ -235,12 +283,22 @@ class DeploymentConfig:
 
 def load_config():
     """Read and validate the environment shared by the workflow phases."""
+    if os.environ.get("DEPLOY_MODE", "build") not in ("build", "current"):
+        raise ValueError("DEPLOY_MODE must be build or current")
     revision = os.environ.get("GITHUB_SHA", "")
     namespace = os.environ.get("DOCKER_HUB_REGISTRY_SEBAS", "")
     endpoint = os.environ.get("PORTAINER_ENDPOINT_ID", "")
     name = os.environ.get("PORTAINER_STACK_NAME", "")
     github_repo = os.environ.get("GITHUB_REPOSITORY", "")
     host = os.environ.get("SERVICES_HOST", "")
+    if os.environ.get("DEPLOY_MODE", "build") == "current":
+        with tempfile.TemporaryDirectory(prefix="current-state-") as directory:
+            repo = f"docker.io/{namespace}/vacation-planner-manifests"
+            subprocess.run(["oras", "pull", f"{repo}:production-state", "-o", directory], check=True)
+            state = json.loads((Path(directory) / "production-state.json").read_text())
+            if state.get("status") != "verified":
+                raise ValueError("Current production state is not verified")
+            revision = (state.get("current") or {}).get("revision", "")
     if (not SHA.fullmatch(revision) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", namespace)
             or not re.fullmatch(r"[1-9][0-9]*", endpoint)
             or not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", name)
@@ -283,6 +341,13 @@ def fetch_build_manifest(config, directory):
     manifest = load_manifest(Path(directory) / "manifest.json", config.namespace)
     if manifest["revision"] != config.revision:
         raise ValueError("Build manifest revision does not match deployment revision")
+    if os.environ.get("DEPLOY_MODE") == "current":
+        with tempfile.TemporaryDirectory(prefix="current-state-") as state_dir:
+            subprocess.run(["oras", "pull", f"{repo}:production-state", "-o", state_dir], check=True)
+            state = json.loads((Path(state_dir) / "production-state.json").read_text())
+            if (state.get("status") != "verified"
+                    or (state.get("current") or {}).get("manifest_digest") != digest):
+                raise ValueError("Current build manifest does not match verified production state")
     return manifest, digest
 
 
@@ -308,6 +373,11 @@ def find_changed_services(config, manifest, directory):
 
 def run_deployment(config, directory):
     """Mark the release unverified, deploy it, and save context for later steps."""
+    if os.environ.get("DEPLOY_MODE") == "current":
+        subprocess.run(["oras", "pull", f"{config.manifest_repo}:deployment-status", "-o", directory], check=True)
+        status = json.loads((Path(directory) / "deployment-status.json").read_text())
+        if status.get("status") != "verified" or status.get("revision") != config.revision:
+            raise ValueError("Current deployment requires manual revision before redeployment")
     manifest, digest = fetch_build_manifest(config, directory)
     changed = find_changed_services(config, manifest, directory)
     kind = "full" if len(changed) == len(IMAGE_VARIABLES) else "partial"
@@ -315,7 +385,8 @@ def run_deployment(config, directory):
             "Portainer still applies the full Compose stack.")
     publish_status(config.manifest_repo, config.revision, "manual-revision-required", changed, directory)
     deploy(config.client, config.endpoint, config.stack_name,
-           f"https://github.com/{config.github_repo}", config.revision, manifest)
+           f"https://github.com/{config.github_repo}", config.revision, manifest,
+           current_only=os.environ.get("DEPLOY_MODE") == "current")
 
     context = {"revision": config.revision, "registry": config.namespace,
                "digest": digest, "manifest": manifest, "changed": changed, "verified": False}

@@ -81,10 +81,15 @@ def main():
             tag = f"sha-{revision}"
             command = ["docker", "buildx", "build", "--push", "--platform", "linux/amd64,linux/arm64", "--target", "prod", "-t", f"{namespace}/{service}:{tag}"]
             if service == "fe-client":
-                url = os.environ.get("VITE_AUTH_BACKEND_URL", "")
-                if not url.startswith(("https://", "http://")):
-                    raise ValueError("VITE_AUTH_BACKEND_URL must be a public HTTP(S) URL")
-                command.extend(["--build-arg", f"VITE_AUTH_BACKEND_URL={url}"])
+                for name in ("VITE_AUTH_BACKEND_URL", "VITE_KEYCLOAK_URL", "VITE_KEYCLOAK_REALM",
+                             "VITE_KEYCLOAK_CLIENT_ID", "VITE_KEYCLOAK_REDIRECT_URI"):
+                    value = os.environ.get(name, "")
+                    if not value.strip() or any(char in value for char in "\r\n\0"):
+                        raise ValueError(f"Missing or invalid public frontend build variable: {name}")
+                    if name in ("VITE_AUTH_BACKEND_URL", "VITE_KEYCLOAK_URL", "VITE_KEYCLOAK_REDIRECT_URI") and not value.startswith(("https://", "http://")):
+                        raise ValueError(f"{name} must be a public HTTP(S) URL")
+                    command.extend(["--build-arg", f"{name}={value}"])
+                command.extend(["--build-arg", f"VITE_KEYCLOAK_SCOPES={os.environ.get('VITE_KEYCLOAK_SCOPES', '')}"])
             command.append(SERVICES[service])
             run(*command)
             images[service] = tag

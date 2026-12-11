@@ -4,7 +4,7 @@
 targets independently and publishes a build mapping as an OCI artifact in
 `<DOCKER_HUB_REGISTRY_SEBAS>/vacation-planner-manifests:build-<full-sha>`.
 There is no test workflow yet. After publishing, CI calls the reusable
-`.github/workflows/cd.yml` Continuous Deployment workflow. Deployment,
+`.github/workflows/deploy.yml` Continuous Deployment workflow. Deployment,
 verification, and publishing verified production state are separate steps.
 The calling workflow's concurrency group covers both build and deployment.
 
@@ -22,6 +22,13 @@ Configure `DOCKER_HUB_REGISTRY_SEBAS` (Docker Hub namespace) and the public
 `DOCKER_PASSWORD_SEBAS` as secrets. The Docker Hub account needs push access to
 all four image repositories and the manifest repository. Registry access must
 also permit reading the artifacts. No secrets belong in frontend build args.
+The image build also requires public `VITE_KEYCLOAK_URL`,
+`VITE_KEYCLOAK_REALM`, `VITE_KEYCLOAK_CLIENT_ID`, and
+`VITE_KEYCLOAK_REDIRECT_URI` variables; `VITE_KEYCLOAK_SCOPES` is optional.
+All Vite values are public, embedded in the image and require an image rebuild
+to change. The runtime stack variables are documented in
+`production-config-sync.md`; optional `REDIS_PORT` and `POSTGRES_PORT` default
+to 6379 and 5432.
 
 Configure `PORTAINER_URL` (HTTP or HTTPS base URL), `PORTAINER_ENDPOINT_ID` and
 `PORTAINER_STACK_NAME` (normally `vacation-planner`) and `SERVICES_HOST`
@@ -89,6 +96,4 @@ the first real build must be verified before relying on the pipeline.
 
 The build manifest is not evidence of a successful deployment; only a matching
 verified production state and deployment status record the workflow checks.
-Public frontend Keycloak URLs and redirects are currently baked into the bundle;
-the existing frontend Dockerfile exposes only `VITE_AUTH_BACKEND_URL` as a build
-argument. Resolve remaining production frontend configuration before deployment.
+Public frontend Keycloak URLs and redirects are baked into the bundle.
