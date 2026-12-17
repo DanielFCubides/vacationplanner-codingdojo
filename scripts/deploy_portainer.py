@@ -121,23 +121,23 @@ class Portainer:
         self.token = token
         self.opener = build_opener(NoRedirect)
 
-    def request(self, method, path, payload=None):
+    def request(self, method, path, payload=None, timeout=30):
         data = json.dumps(payload).encode() if payload is not None else None
         request = Request(self.url + "/api" + path, data=data, method=method,
                           headers={"X-API-Key": self.token, "Content-Type": "application/json"})
         target = f"{method} /api{path.split('?')[0]}"
         with external_call("Portainer API", target):
             try:
-                with self.opener.open(request, timeout=30) as response:
+                with self.opener.open(request, timeout=timeout) as response:
                     return json.load(response)
             except HTTPError as exc:
                 details = portainer_error_details(exc).replace(self.token, "[REDACTED]")
                 raise ValueError(f"Portainer {target} failed with HTTP {exc.code}: {details}") from exc
             except TimeoutError as exc:
-                raise ValueError(f"Portainer {target} timed out (request timeout: 30 seconds)") from exc
+                raise ValueError(f"Portainer {target} timed out (request timeout: {timeout} seconds)") from exc
             except URLError as exc:
                 if isinstance(exc.reason, TimeoutError):
-                    raise ValueError(f"Portainer {target} timed out (request timeout: 30 seconds)") from exc
+                    raise ValueError(f"Portainer {target} timed out (request timeout: {timeout} seconds)") from exc
                 raise ValueError(f"Portainer {target} connection failed: {type(exc.reason).__name__}") from exc
 
 
@@ -164,7 +164,7 @@ def deploy(client, endpoint, name, repository, revision, manifest, timeout=600, 
         payload = {"Name": name, "RepositoryURL": repository,
                    "RepositoryReferenceName": ref, "ComposeFile": COMPOSE_FILE,
                    "RepositoryAuthentication": False, "Env": env}
-        stack = client.request("POST", f"/stacks/create/standalone/repository?endpointId={endpoint}", payload)
+        stack = client.request("POST", f"/stacks/create/standalone/repository?endpointId={endpoint}", payload, timeout=300)
         print("Created Git-backed stack")
     else:
         stack = matches[0]
@@ -185,7 +185,7 @@ def deploy(client, endpoint, name, repository, revision, manifest, timeout=600, 
             raise ValueError("Current stack revision does not match verified production state")
         env = merge_environment(stack.get("Env") or [], {item["name"]: item["value"] for item in env})
         payload = {"RepositoryReferenceName": ref, "Env": env, "RepullImageAndRedeploy": True}
-        stack = client.request("PUT", f"/stacks/{stack_id}/git/redeploy?endpointId={endpoint}", payload)
+        stack = client.request("PUT", f"/stacks/{stack_id}/git/redeploy?endpointId={endpoint}", payload, timeout=300)
         print("Redeploying Git-backed stack")
     stack_id = stack.get("Id")
     if not isinstance(stack_id, int) or isinstance(stack_id, bool) or stack_id <= 0:
