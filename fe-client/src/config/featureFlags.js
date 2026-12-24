@@ -20,7 +20,10 @@ const DEFAULT_FLAGS = {
   // Trip Feature Flags
   TRIPS: {
     useInMemory: false
-  }
+  },
+
+  // Billing: shows the Trial and Subscription offer. Off until payments exist.
+  BILLING_ENABLED: false
 };
 
 const getEnvFlag = (key, defaultValue) => {
@@ -58,7 +61,10 @@ export const FEATURE_FLAGS = {
   // Trips Feature Flags
   TRIPS: {
     useInMemory: getEnvFlag('TRIPS_USE_IN_MEMORY', DEFAULT_FLAGS.TRIPS.useInMemory)
-  }
+  },
+
+  // Billing
+  BILLING_ENABLED: getEnvFlag('BILLING_ENABLED', DEFAULT_FLAGS.BILLING_ENABLED)
 };
 
 /**
