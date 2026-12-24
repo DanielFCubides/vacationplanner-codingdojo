@@ -80,6 +80,8 @@ services:
       - "3001:3001"
     environment:
       - VITE_AUTH_BACKEND_URL=${VITE_AUTH_BACKEND_URL:-http://localhost:8000}
+      # Shows the Trial and $2/month offer on the landing page; production leaves it off until billing ships.
+      - VITE_BILLING_ENABLED=${VITE_BILLING_ENABLED:-true}
     volumes:
       - ./fe-client/src:/app/src
       - ./fe-client/index.html:/app/index.html
