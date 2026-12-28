@@ -18,7 +18,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: production-config-sync
+  group: production-deployment
   cancel-in-progress: false
 
 jobs:
@@ -35,19 +35,14 @@ jobs:
           SERVICES_SSH_USER: ${{ vars.SERVICES_SSH_USER }}
           SERVICES_SSH_KEY: ${{ secrets.SERVICES_SSH_KEY }}
           SERVICES_SSH_KNOWN_HOSTS: ${{ secrets.SERVICES_SSH_KNOWN_HOSTS }}
-          KEYCLOAK_SERVER_URL: ${{ vars.KEYCLOAK_SERVER_URL }}
-          KEYCLOAK_CLIENT_ID: ${{ vars.KEYCLOAK_CLIENT_ID }}
-          KEYCLOAK_REALM_NAME: ${{ vars.KEYCLOAK_REALM_NAME }}
-          KEYCLOAK_BASE_URL: ${{ vars.KEYCLOAK_BASE_URL }}
-          KEYCLOAK_REALM: ${{ vars.KEYCLOAK_REALM }}
-          FRONTEND_URL: ${{ vars.FRONTEND_URL }}
-          KEYCLOAK_REDIRECT_URI: ${{ vars.KEYCLOAK_REDIRECT_URI }}
-          POSTGRES_HOST: ${{ vars.POSTGRES_HOST }}
-          POSTGRES_USER: ${{ vars.POSTGRES_USER }}
-          POSTGRES_DB: ${{ vars.POSTGRES_DB }}
-          REDIS_HOST: ${{ vars.REDIS_HOST }}
-          SELENIUM_REMOTE_URL: ${{ vars.SELENIUM_REMOTE_URL }}
           KEYCLOAK_CLIENT_SECRET_KEY: ${{ secrets.KEYCLOAK_CLIENT_SECRET_KEY }}
           POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
           REDIS_SECRET: ${{ secrets.REDIS_SECRET }}
         run: python3 scripts/sync_config.py
+  deploy:
+    needs: sync
+    if: ${{ inputs.validate_only == false }}
+    uses: ./.github/workflows/deploy.yml
+    with:
+      mode: current
+    secrets: inherit

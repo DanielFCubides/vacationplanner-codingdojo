@@ -1,4 +1,8 @@
 import {useState} from "react";
+import {inputClass, labelClass} from "./formStyles.ts";
+import FormActions from "./FormActions.tsx";
+import {ACCOMMODATION_TYPES} from "../config/tripOptions.ts";
+import {nightsBetween} from "../utils/formatDate.ts";
 import {Accommodation, AccommodationInput} from "../Models.ts";
 
 interface Props {
@@ -7,18 +11,6 @@ interface Props {
     onSave: (values: AccommodationInput) => void;
     onCancel: () => void;
 }
-
-const ACCOMMODATION_TYPES: Accommodation["type"][] = ["hotel", "airbnb", "hostel", "resort"];
-
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
-
-const nightsBetween = (checkIn: string, checkOut: string): number => {
-    if (!checkIn || !checkOut) return 0;
-    return Math.round((new Date(checkOut).getTime() - new Date(checkIn).getTime()) / MS_PER_DAY);
-};
-
-const inputClass = "w-full border border-gray-300 rounded-md px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500";
-const labelClass = "block text-xs text-gray-500 mb-1";
 
 const TripAccommodationForm = ({saving, error, onSave, onCancel}: Props) => {
     const [name, setName] = useState("");
@@ -71,10 +63,10 @@ const TripAccommodationForm = ({saving, error, onSave, onCancel}: Props) => {
                 </div>
                 <div>
                     <label className={labelClass}>Type</label>
-                    <select className={`${inputClass} capitalize`} value={type}
+                    <select className={inputClass} value={type}
                             onChange={(e) => setType(e.target.value as Accommodation["type"])}>
-                        {ACCOMMODATION_TYPES.map((t) => (
-                            <option key={t} value={t}>{t}</option>
+                        {ACCOMMODATION_TYPES.map(({value, label}) => (
+                            <option key={value} value={value}>{label}</option>
                         ))}
                     </select>
                 </div>
@@ -130,16 +122,7 @@ const TripAccommodationForm = ({saving, error, onSave, onCancel}: Props) => {
             {(validationError || error) && (
                 <p className="text-sm text-red-600">{validationError || error}</p>
             )}
-            <div className="flex gap-2">
-                <button type="submit" disabled={saving}
-                        className="px-3 py-1.5 bg-blue-600 text-white text-sm rounded-md hover:bg-blue-700 disabled:opacity-50">
-                    {saving ? "Saving…" : "Save"}
-                </button>
-                <button type="button" onClick={onCancel} disabled={saving}
-                        className="px-3 py-1.5 bg-gray-200 text-gray-700 text-sm rounded-md hover:bg-gray-300 disabled:opacity-50">
-                    Cancel
-                </button>
-            </div>
+            <FormActions saving={saving} onCancel={onCancel}/>
         </form>
     );
 };

@@ -27,6 +27,21 @@ const formatDate = (date: Date | string) => {
     });
 };
 
+// For lists that span years.
+const formatDateWithYear = (date: Date | string) => {
+    return parseDate(date).toLocaleDateString('en-US', {
+        year: 'numeric',
+        month: 'short',
+        day: 'numeric',
+    });
+};
+
+// Nights from one calendar day to another; 0 while either is missing.
+const nightsBetween = (checkIn: string, checkOut: string): number => {
+    if (!checkIn || !checkOut) return 0;
+    return Math.round((parseDate(checkOut).getTime() - parseDate(checkIn).getTime()) / (24 * 60 * 60 * 1000));
+};
+
 const formatTime = (date: Date | string) => {
     return parseDate(date).toLocaleTimeString('en-US', {
         hour: '2-digit',
@@ -34,4 +49,4 @@ const formatTime = (date: Date | string) => {
     });
 };
 
-export {formatDate, formatTime, parseDate, toLocalDateString};
+export {formatDate, formatDateWithYear, formatTime, nightsBetween, parseDate, toLocalDateString};

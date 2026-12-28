@@ -12,21 +12,15 @@ import tempfile
 
 SERVICES = {
     "auth-service": {
-        "env": ["KEYCLOAK_SERVER_URL", "KEYCLOAK_CLIENT_ID", "KEYCLOAK_REALM_NAME", "FRONTEND_URL", "KEYCLOAK_REDIRECT_URI", "REDIS_HOST"],
         "secrets": {"keycloak_client_secret_key": "KEYCLOAK_CLIENT_SECRET_KEY", "redis_password": "REDIS_SECRET"},
-        "fixed": {"KEYCLOAK_CLIENT_SECRET_FILE": "/run/secrets/keycloak_client_secret_key", "REDIS_PASSWORD_FILE": "/run/secrets/redis_password"},
     },
     "vacation-planner": {
-        "env": ["POSTGRES_HOST", "POSTGRES_USER", "POSTGRES_DB", "KEYCLOAK_BASE_URL", "KEYCLOAK_REALM", "KEYCLOAK_CLIENT_ID"],
         "secrets": {"postgres_password": "POSTGRES_PASSWORD"},
-        "fixed": {"POSTGRES_PASSWORD_FILE": "/run/secrets/postgres_password"},
     },
     "flight-service": {
-        "env": ["REDIS_HOST", "SELENIUM_REMOTE_URL"],
         "secrets": {"redis_password": "REDIS_SECRET"},
-        "fixed": {"SERVER": "rest", "REDIS_PASSWORD_FILE": "/run/secrets/redis_password"},
     },
-    "fe-client": {"env": [], "secrets": {}, "fixed": {}},
+    "fe-client": {"secrets": {}},
 }
 
 
@@ -48,13 +42,6 @@ def main():
     files = {}
     for name in services:
         spec = SERVICES[name]
-        values = {key: required(key) for key in spec["env"]}
-        values.update(spec["fixed"])
-        # Compose env_file accepts single-quoted literals; double single quotes
-        # are not portable, so reject values containing quotes or newlines.
-        if any("'" in value or "\\" in value for value in values.values()):
-            raise ValueError(f"Invalid env-file value for {name}")
-        files[f"config/{name}.env"] = "".join(f"{key}='{value}'\n" for key, value in values.items())
         for filename, source in spec["secrets"].items():
             files[f"secrets/{filename}"] = required(source)
 

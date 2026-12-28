@@ -1,4 +1,5 @@
 import React from 'react';
+import { TRAVELER_ROLE_OPTIONS } from '../../config/tripOptions';
 
 interface TeamStepProps {
     data: {
@@ -57,8 +58,9 @@ const TeamStep: React.FC<TeamStepProps> = ({ data, onChange }) => {
                         onChange={(e) => onChange('role', e.target.value)}
                         className="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent"
                     >
-                        <option value="viewer">Viewer: can see everything</option>
-                        <option value="editor">Editor: can also change the plan</option>
+                        {TRAVELER_ROLE_OPTIONS.map(({ value, label }) => (
+                            <option key={value} value={value}>{label}</option>
+                        ))}
                     </select>
                 </div>
             </div>

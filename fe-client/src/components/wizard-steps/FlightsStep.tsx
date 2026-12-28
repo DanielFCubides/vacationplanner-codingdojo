@@ -2,7 +2,7 @@ import React from 'react';
 import { FlightFormData } from '../../Models';
 import FlightForm from './FlightForm';
 
-const emptyFlight = (): FlightFormData => ({
+export const emptyFlight = (): FlightFormData => ({
     airline: '',
     flightNumber: '',
     departureAirport: '',

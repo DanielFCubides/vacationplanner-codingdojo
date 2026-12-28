@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Deploy a published build manifest to a Git-backed Portainer Compose stack."""
 import argparse
+from contextlib import contextmanager
 import ipaddress
 import json
 import os
@@ -33,6 +34,67 @@ HEALTH_CHECKS = {
 HEALTH_ATTEMPTS = 12
 HEALTH_TIMEOUT = 5
 HEALTH_DELAY = 10
+RUNTIME_VARIABLES = (
+    "KEYCLOAK_SERVER_URL", "KEYCLOAK_CLIENT_ID", "KEYCLOAK_REALM_NAME",
+    "FRONTEND_URL", "KEYCLOAK_REDIRECT_URI", "REDIS_HOST", "KEYCLOAK_BASE_URL",
+    "KEYCLOAK_REALM", "POSTGRES_HOST", "POSTGRES_USER", "POSTGRES_DB",
+    "SELENIUM_REMOTE_URL",
+)
+OPTIONAL_VARIABLES = {"REDIS_PORT": "6379", "POSTGRES_PORT": "5432"}
+
+
+def log(message):
+    print(f"[deployment] {message}", flush=True)
+
+
+@contextmanager
+def external_call(operation, target):
+    """Log external call progress without logging credentials or payloads."""
+    log(f"Starting {operation}: {target}")
+    try:
+        yield
+    except Exception as exc:
+        log(f"Failed {operation}: {target} ({type(exc).__name__})")
+        raise
+    else:
+        log(f"Completed {operation}: {target}")
+
+
+def run_oras(action, reference, *args, **kwargs):
+    with external_call(f"ORAS {action}", reference):
+        return subprocess.run(["oras", action, reference, *args], check=True, **kwargs)
+
+
+def runtime_environment():
+    values = {}
+    for name in RUNTIME_VARIABLES:
+        value = os.environ.get(name, "")
+        if not value.strip() or any(char in value for char in "\r\n\0"):
+            raise ValueError(f"Missing or invalid runtime variable: {name}")
+        values[name] = value
+    for name, default in OPTIONAL_VARIABLES.items():
+        value = os.environ.get(name) or default
+        if not value.isdigit() or not 1 <= int(value) <= 65535:
+            raise ValueError(f"Invalid port: {name}")
+        values[name] = value
+    return values
+
+
+def merge_environment(existing, managed):
+    if not isinstance(existing, list):
+        raise ValueError("Invalid existing Portainer stack environment")
+    values = {}
+    for pair in existing:
+        if not isinstance(pair, dict) or not isinstance(pair.get("name"), str) or not isinstance(pair.get("value"), str):
+            raise ValueError("Invalid existing Portainer stack environment entry")
+        name = pair["name"]
+        if name in values:
+            raise ValueError("Duplicate Portainer stack environment variable")
+        if re.search(r"PASSWORD|SECRET|TOKEN|API_KEY", name, re.I) and not name.upper().endswith("_FILE"):
+            raise ValueError("Existing stack environment contains a potentially secret value; move it to a secret file")
+        values[name] = pair["value"]
+    values.update(managed)
+    return [{"name": name, "value": value} for name, value in values.items()]
 
 def portainer_error_details(error):
     """Read only the error response body, not its headers."""
@@ -59,37 +121,50 @@ class Portainer:
         self.token = token
         self.opener = build_opener(NoRedirect)
 
-    def request(self, method, path, payload=None):
+    def request(self, method, path, payload=None, timeout=30):
         data = json.dumps(payload).encode() if payload is not None else None
         request = Request(self.url + "/api" + path, data=data, method=method,
                           headers={"X-API-Key": self.token, "Content-Type": "application/json"})
-        try:
-            with self.opener.open(request, timeout=30) as response:
-                return json.load(response)
-        except HTTPError as exc:
-            details = portainer_error_details(exc)
-            raise ValueError(f"Portainer {method} {path.split('?')[0]} failed with HTTP {exc.code}: {details}") from exc
-        except URLError as exc:
-            raise ValueError(f"Portainer {method} {path.split('?')[0]} connection failed") from exc
+        target = f"{method} /api{path.split('?')[0]}"
+        with external_call("Portainer API", target):
+            try:
+                with self.opener.open(request, timeout=timeout) as response:
+                    return json.load(response)
+            except HTTPError as exc:
+                details = portainer_error_details(exc).replace(self.token, "[REDACTED]")
+                raise ValueError(f"Portainer {target} failed with HTTP {exc.code}: {details}") from exc
+            except TimeoutError as exc:
+                raise ValueError(f"Portainer {target} timed out (request timeout: {timeout} seconds)") from exc
+            except URLError as exc:
+                if isinstance(exc.reason, TimeoutError):
+                    raise ValueError(f"Portainer {target} timed out (request timeout: {timeout} seconds)") from exc
+                raise ValueError(f"Portainer {target} connection failed: {type(exc.reason).__name__}") from exc
 
 
-def deploy(client, endpoint, name, repository, revision, manifest, timeout=600):
+def deploy(client, endpoint, name, repository, revision, manifest, timeout=600, current_only=False):
     ref = f"refs/tags/deploy-{revision}"
     env = [{"name": "DOCKER_HUB_REGISTRY_SEBAS", "value": manifest["registry"]}]
-    env += [{"name": variable, "value": manifest["images"][service]}
-            for service, variable in IMAGE_VARIABLES.items()]
-    filters = urlencode({"filters": json.dumps({"EndpointID": endpoint})})
-    stacks = client.request("GET", f"/stacks?{filters}")
+    env += [
+        {"name": variable, "value": manifest["images"][service]}
+        for service, variable in IMAGE_VARIABLES.items()
+    ]
+    env += [{"name": key, "value": value} for key, value in runtime_environment().items()]
+    log(f"Looking up stack {name} on endpoint {endpoint}")
+    stacks = client.request("GET", "/stacks")
     if not isinstance(stacks, list):
         raise ValueError("Invalid Portainer stack list")
     matches = [s for s in stacks if s.get("Name") == name and s.get("EndpointId") == endpoint]
     if len(matches) > 1:
         raise AmbiguousStack("Multiple matching stacks found; refusing deployment")
     if not matches:
+        if any(s.get("Name") == name for s in stacks):
+            raise ValueError("A stack with this name exists on a different endpoint")
+        if current_only:
+            raise ValueError("Cannot redeploy current manifest: stack does not exist on the target endpoint")
         payload = {"Name": name, "RepositoryURL": repository,
                    "RepositoryReferenceName": ref, "ComposeFile": COMPOSE_FILE,
                    "RepositoryAuthentication": False, "Env": env}
-        stack = client.request("POST", f"/stacks/create/standalone/repository?endpointId={endpoint}", payload)
+        stack = client.request("POST", f"/stacks/create/standalone/repository?endpointId={endpoint}", payload, timeout=300)
         print("Created Git-backed stack")
     else:
         stack = matches[0]
@@ -106,16 +181,21 @@ def deploy(client, endpoint, name, repository, revision, manifest, timeout=600):
                 or not isinstance(repo, str) or repo.rstrip("/").removesuffix(".git") != repository.removesuffix(".git")
                 or path != COMPOSE_FILE):
             raise ValueError("Existing stack does not match the expected Git repository, Compose path, or endpoint")
+        if current_only and (info.get("ConfigHash") != revision or info.get("ReferenceName") != ref):
+            raise ValueError("Current stack revision does not match verified production state")
+        env = merge_environment(stack.get("Env") or [], {item["name"]: item["value"] for item in env})
         payload = {"RepositoryReferenceName": ref, "Env": env, "RepullImageAndRedeploy": True}
-        stack = client.request("PUT", f"/stacks/{stack_id}/git/redeploy?endpointId={endpoint}", payload)
+        stack = client.request("PUT", f"/stacks/{stack_id}/git/redeploy?endpointId={endpoint}", payload, timeout=300)
         print("Redeploying Git-backed stack")
     stack_id = stack.get("Id")
     if not isinstance(stack_id, int) or isinstance(stack_id, bool) or stack_id <= 0:
         raise ValueError("Portainer returned an invalid stack ID")
+    log(f"Waiting up to {timeout} seconds for stack {stack_id} deployment")
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         stack = client.request("GET", f"/stacks/{stack_id}")
         status = stack.get("Status")
+        log(f"Stack {stack_id} deployment status: {status}")
         if status == 1:
             info = stack.get("CurrentDeploymentInfo") or {}
             if info.get("ConfigHash") != revision or info.get("ReferenceName") != ref:
@@ -129,12 +209,14 @@ def deploy(client, endpoint, name, repository, revision, manifest, timeout=600):
 
 
 def check_containers(client, endpoint, name, manifest):
+    log(f"Starting container verification for stack {name} on endpoint {endpoint}")
     filters = urlencode({"all": "1", "filters": json.dumps({"label": [f"com.docker.compose.project={name}"]})})
     containers = client.request("GET", f"/endpoints/{endpoint}/docker/containers/json?{filters}")
     if not isinstance(containers, list):
         raise ValueError("Invalid Docker container list")
     failures = []
     for service in IMAGE_VARIABLES:
+        log(f"Verifying container image and state: {service}")
         matches = [c for c in containers if c.get("Labels", {}).get("com.docker.compose.service") == service
                    and c.get("State") == "running"]
         image = f'{manifest["registry"]}/{service}:{manifest["images"][service]}'
@@ -155,7 +237,8 @@ def check_health(host, service, port, path):
     host = f"[{host}]" if address.version == 6 else host
     for attempt in range(HEALTH_ATTEMPTS):
         try:
-            with opener.open(f"http://{host}:{port}{path}", timeout=HEALTH_TIMEOUT) as response:
+            with external_call("health check", f"{service} GET http://{host}:{port}{path} (attempt {attempt + 1}/{HEALTH_ATTEMPTS})"), \
+                 opener.open(f"http://{host}:{port}{path}", timeout=HEALTH_TIMEOUT) as response:
                 body = response.read(65536)
                 if response.status != 200:
                     raise ValueError("Unexpected HTTP status")
@@ -178,7 +261,7 @@ def check_health(host, service, port, path):
 
 
 def summary(message):
-    print(message)
+    print(message, flush=True)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as output:
             output.write(message + "\n")
@@ -189,9 +272,9 @@ def publish_state(repo, revision, digest, directory):
              "current": {"revision": revision, "manifest_digest": digest}}
     path = Path(directory) / "production-state.json"
     path.write_text(json.dumps(state, indent=2) + "\n")
-    subprocess.run(["oras", "push", f"{repo}:production-state", "--artifact-type",
+    run_oras("push", f"{repo}:production-state", "--artifact-type",
                     "application/vnd.vacation-planner.production-state.v1+json",
-                    "production-state.json:application/json"], cwd=directory, check=True)
+                    "production-state.json:application/json", cwd=directory)
 
 
 def publish_status(repo, revision, status, changed, directory, unverified=None):
@@ -199,9 +282,9 @@ def publish_status(repo, revision, status, changed, directory, unverified=None):
     path.write_text(json.dumps({"schema_version": 1, "revision": revision, "status": status,
                                 "changed_services": changed,
                                 "unverified_services": unverified}, indent=2) + "\n")
-    subprocess.run(["oras", "push", f"{repo}:deployment-status", "--artifact-type",
+    run_oras("push", f"{repo}:deployment-status", "--artifact-type",
                     "application/vnd.vacation-planner.deployment-status.v1+json",
-                    "deployment-status.json:application/json"], cwd=directory, check=True)
+                    "deployment-status.json:application/json", cwd=directory)
 
 
 def output(name, value):
@@ -235,12 +318,22 @@ class DeploymentConfig:
 
 def load_config():
     """Read and validate the environment shared by the workflow phases."""
+    if os.environ.get("DEPLOY_MODE", "build") not in ("build", "current"):
+        raise ValueError("DEPLOY_MODE must be build or current")
     revision = os.environ.get("GITHUB_SHA", "")
     namespace = os.environ.get("DOCKER_HUB_REGISTRY_SEBAS", "")
     endpoint = os.environ.get("PORTAINER_ENDPOINT_ID", "")
     name = os.environ.get("PORTAINER_STACK_NAME", "")
     github_repo = os.environ.get("GITHUB_REPOSITORY", "")
     host = os.environ.get("SERVICES_HOST", "")
+    if os.environ.get("DEPLOY_MODE", "build") == "current":
+        with tempfile.TemporaryDirectory(prefix="current-state-") as directory:
+            repo = f"docker.io/{namespace}/vacation-planner-manifests"
+            run_oras("pull", f"{repo}:production-state", "-o", directory)
+            state = json.loads((Path(directory) / "production-state.json").read_text())
+            if state.get("status") != "verified":
+                raise ValueError("Current production state is not verified")
+            revision = (state.get("current") or {}).get("revision", "")
     if (not SHA.fullmatch(revision) or not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", namespace)
             or not re.fullmatch(r"[1-9][0-9]*", endpoint)
             or not re.fullmatch(r"[a-z0-9][a-z0-9_-]*", name)
@@ -272,17 +365,26 @@ def load_context(config):
 
 def fetch_build_manifest(config, directory):
     repo = config.manifest_repo
-    descriptor = subprocess.run(
-        ["oras", "manifest", "fetch", "--descriptor", f"{repo}:build-{config.revision}"],
-        check=True, capture_output=True, text=True,
-    )
+    reference = f"{repo}:build-{config.revision}"
+    with external_call("ORAS manifest fetch", reference):
+        descriptor = subprocess.run(
+            ["oras", "manifest", "fetch", "--descriptor", reference],
+            check=True, capture_output=True, text=True,
+        )
     digest = json.loads(descriptor.stdout).get("digest", "")
     if not re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
         raise ValueError("Invalid build manifest digest")
-    subprocess.run(["oras", "pull", f"{repo}@{digest}", "-o", directory], check=True)
+    run_oras("pull", f"{repo}@{digest}", "-o", directory)
     manifest = load_manifest(Path(directory) / "manifest.json", config.namespace)
     if manifest["revision"] != config.revision:
         raise ValueError("Build manifest revision does not match deployment revision")
+    if os.environ.get("DEPLOY_MODE") == "current":
+        with tempfile.TemporaryDirectory(prefix="current-state-") as state_dir:
+            run_oras("pull", f"{repo}:production-state", "-o", state_dir)
+            state = json.loads((Path(state_dir) / "production-state.json").read_text())
+            if (state.get("status") != "verified"
+                    or (state.get("current") or {}).get("manifest_digest") != digest):
+                raise ValueError("Current build manifest does not match verified production state")
     return manifest, digest
 
 
@@ -291,14 +393,14 @@ def find_changed_services(config, manifest, directory):
         return list(IMAGE_VARIABLES)
 
     repo = config.manifest_repo
-    subprocess.run(["oras", "pull", f"{repo}:production-state", "-o", directory], check=True)
+    run_oras("pull", f"{repo}:production-state", "-o", directory)
     state = json.loads((Path(directory) / "production-state.json").read_text())
     previous = state.get("current") or {}
     previous_digest = previous.get("manifest_digest", "")
     if state.get("status") != "verified" or not re.fullmatch(r"sha256:[0-9a-f]{64}", previous_digest):
         raise ValueError("Invalid previous verified production state")
     with tempfile.TemporaryDirectory(prefix="baseline-manifest-") as baseline_dir:
-        subprocess.run(["oras", "pull", f"{repo}@{previous_digest}", "-o", baseline_dir], check=True)
+        run_oras("pull", f"{repo}@{previous_digest}", "-o", baseline_dir)
         baseline = load_manifest(Path(baseline_dir) / "manifest.json", config.namespace)
     if baseline["revision"] != previous.get("revision"):
         raise ValueError("Previous production state revision mismatch")
@@ -308,23 +410,35 @@ def find_changed_services(config, manifest, directory):
 
 def run_deployment(config, directory):
     """Mark the release unverified, deploy it, and save context for later steps."""
+    log("Initiating deployment")
+    if os.environ.get("DEPLOY_MODE") == "current":
+        run_oras("pull", f"{config.manifest_repo}:deployment-status", "-o", directory)
+        status = json.loads((Path(directory) / "deployment-status.json").read_text())
+        if status.get("status") != "verified" or status.get("revision") != config.revision:
+            raise ValueError("Current deployment requires manual revision before redeployment")
+    log("Fetching build manifest and determining deployment scope")
     manifest, digest = fetch_build_manifest(config, directory)
     changed = find_changed_services(config, manifest, directory)
     kind = "full" if len(changed) == len(IMAGE_VARIABLES) else "partial"
     summary(f"## Deployment scope\n\n{kind.capitalize()} image change; changed services: {', '.join(changed) or 'none'}. "
             "Portainer still applies the full Compose stack.")
+    log("Initiating deployment-status push")
     publish_status(config.manifest_repo, config.revision, "manual-revision-required", changed, directory)
+    log("Initiating Portainer stack deployment")
     deploy(config.client, config.endpoint, config.stack_name,
-           f"https://github.com/{config.github_repo}", config.revision, manifest)
+           f"https://github.com/{config.github_repo}", config.revision, manifest,
+           current_only=os.environ.get("DEPLOY_MODE") == "current")
 
     context = {"revision": config.revision, "registry": config.namespace,
                "digest": digest, "manifest": manifest, "changed": changed, "verified": False}
     config.context_path.write_text(json.dumps(context))
     output("deployed", "true")
+    log("Deployment phase completed")
 
 
 def run_verification(config, directory):
     """Check containers and service endpoints before authorizing state publication."""
+    log("Initiating verification step")
     context = load_context(config)
     container_failures = check_containers(config.client, config.endpoint, config.stack_name, context["manifest"])
     health_failures = [service for service, (port, path) in HEALTH_CHECKS.items()
@@ -341,10 +455,12 @@ def run_verification(config, directory):
     context["verified"] = True
     config.context_path.write_text(json.dumps(context))
     output("verified", "true")
+    log("Verification completed successfully")
 
 
 def run_publication(config, directory):
     """Publish production state only after the verification phase has passed."""
+    log("Initiating production-state publication")
     context = load_context(config)
     if context.get("verified") is not True:
         raise ValueError("Deployment has not passed verification")
@@ -355,6 +471,7 @@ def run_publication(config, directory):
 
 def main():
     args = parse_args()
+    log(f"Starting {args.phase} phase; validating configuration")
     config = load_config()
     phases = {"deploy": run_deployment, "verify": run_verification, "publish": run_publication}
     with tempfile.TemporaryDirectory(prefix="deploy-manifest-") as directory:
