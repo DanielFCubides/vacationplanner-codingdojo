@@ -72,6 +72,14 @@ class InvalidStatusTransition(ValidationError):
     pass
 
 
+class PermissionDenied(DomainException):
+    """
+    Raised when the caller can see a resource but their role doesn't allow the
+    action. The message is shown to the user, so it must not carry user ids.
+    """
+    pass
+
+
 class UnauthorizedAccess(DomainException):
     """Raised when a user attempts to access a resource they don't own"""
 

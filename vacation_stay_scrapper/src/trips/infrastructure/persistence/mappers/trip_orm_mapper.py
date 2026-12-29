@@ -105,6 +105,8 @@ class TripOrmMapper:
         return Trip(
             id=model.id_,
             owner_id=model.owner_id,
+            owner_name=model.owner_name,
+            owner_email=model.owner_email,
             name=model.name,
             destination=model.destination,
             start_date=model.start_date,
@@ -123,6 +125,8 @@ class TripOrmMapper:
     def to_model(trip: Trip) -> TripOrm:
         model = TripOrm(
             owner_id=trip.owner_id,
+            owner_name=trip.owner_name,
+            owner_email=trip.owner_email,
             name=trip.name,
             destination=trip.destination,
             start_date=trip.start_date,

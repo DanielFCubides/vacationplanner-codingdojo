@@ -1,0 +1,58 @@
+name: Continuous Deployment
+
+on:
+  workflow_call:
+    inputs:
+      mode:
+        type: string
+        default: build
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    name: Continuous Deployment
+    runs-on: ubuntu-24.04-arm
+    environment: production
+    env:
+      PORTAINER_URL: ${{ vars.PORTAINER_URL }}
+      PORTAINER_API_TOKEN: ${{ secrets.PORTAINER_API_TOKEN }}
+      PORTAINER_ENDPOINT_ID: ${{ vars.PORTAINER_ENDPOINT_ID }}
+      PORTAINER_STACK_NAME: ${{ vars.PORTAINER_STACK_NAME }}
+      DOCKER_HUB_REGISTRY_SEBAS: ${{ vars.DOCKER_HUB_REGISTRY_SEBAS }}
+      SERVICES_HOST: ${{ vars.SERVICES_HOST }}
+      MANIFEST_BOOTSTRAP: ${{ vars.MANIFEST_BOOTSTRAP }}
+      DEPLOY_MODE: ${{ inputs.mode }}
+      KEYCLOAK_SERVER_URL: ${{ vars.KEYCLOAK_SERVER_URL }}
+      KEYCLOAK_CLIENT_ID: ${{ vars.KEYCLOAK_CLIENT_ID }}
+      KEYCLOAK_REALM_NAME: ${{ vars.KEYCLOAK_REALM_NAME }}
+      KEYCLOAK_BASE_URL: ${{ vars.KEYCLOAK_BASE_URL }}
+      KEYCLOAK_REALM: ${{ vars.KEYCLOAK_REALM }}
+      FRONTEND_URL: ${{ vars.FRONTEND_URL }}
+      KEYCLOAK_REDIRECT_URI: ${{ vars.KEYCLOAK_REDIRECT_URI }}
+      POSTGRES_HOST: ${{ vars.POSTGRES_HOST }}
+      POSTGRES_PORT: ${{ vars.POSTGRES_PORT }}
+      POSTGRES_USER: ${{ vars.POSTGRES_USER }}
+      POSTGRES_DB: ${{ vars.POSTGRES_DB }}
+      REDIS_HOST: ${{ vars.REDIS_HOST }}
+      REDIS_PORT: ${{ vars.REDIS_PORT }}
+      SELENIUM_REMOTE_URL: ${{ vars.SELENIUM_REMOTE_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oras-project/setup-oras@v1
+      - name: Authenticate to Docker Hub
+        env:
+          DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME_SEBAS }}
+          DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD_SEBAS }}
+        run: printf '%s' "$DOCKER_PASSWORD" | oras login docker.io -u "$DOCKER_USERNAME" --password-stdin
+      - name: Deploy Portainer stack
+        id: deployment
+        run: python3 scripts/deploy_portainer.py deploy
+      - name: Verify containers and service health
+        id: health
+        if: steps.deployment.outputs.deployed == 'true'
+        run: python3 scripts/deploy_portainer.py verify
+      - name: Publish verified production state
+        if: steps.health.outputs.verified == 'true'
+        run: python3 scripts/deploy_portainer.py publish

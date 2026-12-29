@@ -46,46 +46,37 @@ class InMemoryTripRepository(ITripRepository):
         self._storage[trip.id] = trip
         return trip
     
-    async def find_by_id(self, trip_id: int) -> Optional[Trip]:
+    async def find_by_id(self, trip_id: int, for_update: bool = False) -> Optional[Trip]:
         """
         Find trip by ID
 
         Args:
             trip_id: Trip integer identifier
+            for_update: Ignored; in-memory storage doesn't lock
 
         Returns:
             Trip if found, None otherwise
         """
         return self._storage.get(trip_id)
     
-    async def find_by_owner(self, trip_id: int, owner_id: str) -> Optional[Trip]:
-        """
-        Find a trip by ID scoped to a specific owner.
+    async def find_all_accessible(
+        self, user_id: str, verified_email: Optional[str]
+    ) -> List[Trip]:
+        email = (verified_email or "").strip().lower()
+        return [
+            trip for trip in self._storage.values()
+            if trip.owner_id == user_id
+            or (email and any(t.email.strip().lower() == email for t in trip.travelers))
+        ]
 
-        Args:
-            trip_id: Trip identifier
-            owner_id: Owner user ID
+    async def update_owner_profile(
+        self, owner_id: str, name: Optional[str], email: Optional[str]
+    ) -> None:
+        for trip in self._storage.values():
+            if trip.owner_id == owner_id:
+                trip.owner_name = name or trip.owner_name
+                trip.owner_email = email or trip.owner_email
 
-        Returns:
-            Trip if found and owned by the given user, None otherwise
-        """
-        trip = self._storage.get(trip_id)
-        if trip is None or trip.owner_id != owner_id:
-            return None
-        return trip
-
-    async def find_all_by_owner(self, owner_id: str) -> List[Trip]:
-        """
-        Get all trips belonging to a specific owner.
-
-        Args:
-            owner_id: Owner user ID
-
-        Returns:
-            List of trips owned by the user
-        """
-        return [trip for trip in self._storage.values() if trip.owner_id == owner_id]
-    
     async def delete(self, trip_id: int) -> bool:
         """
         Delete trip from memory

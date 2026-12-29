@@ -3,8 +3,9 @@ Delete Trip Use Case
 
 Handles trip deletion.
 """
+from ..load_trip import load_trip
 from ...domain.repositories.trip_repository import ITripRepository
-from ....shared.domain.exceptions import EntityNotFound
+from ...domain.value_objects.access import Caller, TripPermission
 
 
 class DeleteTripUseCase:
@@ -19,28 +20,23 @@ class DeleteTripUseCase:
         """
         self._repository = repository
 
-    async def execute(self, trip_id: str, owner_id: str) -> bool:
+    async def execute(self, trip_id: str, caller: Caller) -> bool:
         """
-        Delete a trip owned by the authenticated user.
-
-        Verifies the trip exists and belongs to the given owner before
-        deleting. Both "not found" and "wrong owner" raise EntityNotFound
-        to avoid leaking trip existence to other users.
+        Delete a trip. Only the Trip owner may do so.
 
         Args:
             trip_id: Trip identifier string
-            owner_id: Authenticated user ID (JWT sub claim)
+            caller: The authenticated user
 
         Returns:
             True if deleted successfully
 
         Raises:
-            EntityNotFound: If trip doesn't exist or is not owned by the user
+            EntityNotFound: trip missing or the caller has no role on it
+            PermissionDenied: the caller is not the Trip owner
         """
-        trip_id_int = int(trip_id)
+        trip = await load_trip(
+            self._repository, trip_id, caller, TripPermission.MANAGE
+        )
 
-        existing_trip = await self._repository.find_by_owner(trip_id_int, owner_id)
-        if existing_trip is None:
-            raise EntityNotFound(entity_type="Trip", entity_id=trip_id)
-
-        return await self._repository.delete(trip_id_int)
+        return await self._repository.delete(trip.id)

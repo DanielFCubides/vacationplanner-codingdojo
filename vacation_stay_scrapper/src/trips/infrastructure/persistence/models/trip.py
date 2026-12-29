@@ -13,6 +13,8 @@ class Trip(Base):
 
     id_: Mapped[int] = mapped_column("id", BigInteger, primary_key=True, autoincrement=True)
     owner_id: Mapped[str] = mapped_column(String, nullable=False)
+    owner_name: Mapped[Optional[str]] = mapped_column(String, nullable=True)
+    owner_email: Mapped[Optional[str]] = mapped_column(String, nullable=True)
     name: Mapped[str] = mapped_column(String, nullable=False)
     destination: Mapped[str] = mapped_column(String, nullable=False)
     start_date: Mapped[date] = mapped_column(Date, nullable=False)
@@ -59,6 +61,8 @@ class Trip(Base):
         back_populates="trip",
         cascade="all, delete-orphan",
         lazy="selectin",
+        # Keep Budget categories in the order the traveler entered them.
+        order_by="BudgetCategory.id_",
     )
 
 

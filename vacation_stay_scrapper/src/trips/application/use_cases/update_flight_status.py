@@ -1,12 +1,13 @@
 """
 Update Flight Status Use Case (PRD-07)
 
-Updates the status of a single flight within an owner's trip, enforcing the
+Updates the status of a single flight within a trip, enforcing the
 flight state machine via the Trip aggregate.
 """
+from ..load_trip import load_trip
 from ...domain.entities.trip import Trip
 from ...domain.repositories.trip_repository import ITripRepository
-from ....shared.domain.exceptions import EntityNotFound
+from ...domain.value_objects.access import Caller, TripPermission
 
 
 class UpdateFlightStatusUseCase:
@@ -16,23 +17,22 @@ class UpdateFlightStatusUseCase:
         self._repository = repository
 
     async def execute(
-        self, trip_id: str, flight_id: str, new_status: str, owner_id: str
+        self, trip_id: str, flight_id: str, new_status: str, caller: Caller
     ) -> Trip:
         """
-        Update a flight's status on a trip owned by the authenticated user.
+        Update a flight's status on a trip the caller may edit.
 
-        A trip that does not exist or is not owned by the user both raise
-        EntityNotFound (404), consistent with the other trip use cases and to
-        avoid leaking trip existence.
+        The Trip owner and Editors may do this.
 
         Raises:
-            EntityNotFound: trip missing or not owned by the user
+            EntityNotFound: trip missing or the caller has no role on it
+            PermissionDenied: the caller may only view the trip
             ChildNotFound: flight not present on the trip
             InvalidStatusTransition: illegal status move
         """
-        trip = await self._repository.find_by_owner(int(trip_id), owner_id)
-        if trip is None:
-            raise EntityNotFound(entity_type="Trip", entity_id=trip_id)
+        trip = await load_trip(
+            self._repository, trip_id, caller, TripPermission.EDIT
+        )
 
         trip.update_flight_status(flight_id, new_status)
 

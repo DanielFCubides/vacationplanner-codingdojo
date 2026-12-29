@@ -6,7 +6,7 @@ import TripPlansList from "./components/TripPlansList.jsx";
 import AddTripContainer from "./components/AddTripContainer.tsx";
 
 const Dashboard = () => {
-    const { user, logout, tokens } = useAuth();
+    const { user, logout } = useAuth();
     const navigate = useNavigate();
 
     const handleLogout = async () => {

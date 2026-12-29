@@ -1,0 +1,48 @@
+name: Synchronize production configuration
+
+on:
+  workflow_dispatch:
+    inputs:
+      service:
+        description: Service to synchronize
+        type: choice
+        required: true
+        default: all
+        options: [all, auth-service, vacation-planner, flight-service, fe-client]
+      validate_only:
+        description: Validate without changing server files
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: production-deployment
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Synchronize configuration
+        env:
+          SYNC_SERVICE: ${{ inputs.service }}
+          SYNC_VALIDATE_ONLY: ${{ inputs.validate_only }}
+          SERVICES_HOST: ${{ vars.SERVICES_HOST }}
+          SERVICES_SSH_USER: ${{ vars.SERVICES_SSH_USER }}
+          SERVICES_SSH_KEY: ${{ secrets.SERVICES_SSH_KEY }}
+          SERVICES_SSH_KNOWN_HOSTS: ${{ secrets.SERVICES_SSH_KNOWN_HOSTS }}
+          KEYCLOAK_CLIENT_SECRET_KEY: ${{ secrets.KEYCLOAK_CLIENT_SECRET_KEY }}
+          POSTGRES_PASSWORD: ${{ secrets.POSTGRES_PASSWORD }}
+          REDIS_SECRET: ${{ secrets.REDIS_SECRET }}
+        run: python3 scripts/sync_config.py
+  deploy:
+    needs: sync
+    if: ${{ inputs.validate_only == false }}
+    uses: ./.github/workflows/deploy.yml
+    with:
+      mode: current
+    secrets: inherit

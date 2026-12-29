@@ -83,6 +83,12 @@ class SearchParams(BaseModel):
 
 # Legacy Routes (will be migrated to clean architecture)
 
+@app.get('/health', tags=['Health'], summary='Unauthenticated health check')
+def health_check():
+    """Report that the API has started; does not probe dependencies."""
+    return {'status': 'healthy', 'service': 'vacation-planner'}
+
+
 @app.get(
     '/',
     tags=["Health"],

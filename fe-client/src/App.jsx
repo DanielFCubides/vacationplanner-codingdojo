@@ -1,60 +1,29 @@
-import './App.css'
 import Dashboard from "./Dashboard.jsx";
 import LandingPage from "./LandingPage.jsx";
 import TripDetailsView from "./tripDetailsView.tsx";
 import NewTripWizard from "./components/NewTripWizard.tsx";
 import { AuthProvider } from "./authContext.jsx";
-import React, { useEffect } from 'react';
+import React from 'react';
 import { useAuth } from "./hooks/useAuth.js";
-import authService from "./services/authService.js";
-import { BrowserRouter as Router, Routes, Route, Navigate, useNavigate, useLocation } from 'react-router-dom';
+import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 
-// Loading component for OAuth callback processing
-const CallbackLoader = () => {
+// Shown while the session is being checked
+const LoadingScreen = ({ message }) => {
     return (
         <div className="min-h-screen bg-gray-50 flex items-center justify-center">
             <div className="text-center">
                 <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-green-600 mx-auto mb-4"></div>
-                <p className="text-gray-600">Processing authentication...</p>
+                <p className="text-gray-600">{message}</p>
             </div>
         </div>
     );
-};
-
-
-const OAuthCallbackHandler = () => {
-    const { isAuthenticated, loading, loginWithOAuth, user } = useAuth();
-    const navigate = useNavigate();
-
-    useEffect(() => {
-        if (loading) return;
-        if (isAuthenticated && user) {
-            console.log('✅ Session already active, redirecting to dashboard:', user);
-            loginWithOAuth({ success: true, user });
-            navigate('/dashboard', { replace: true });
-        } else {
-            console.warn('⚠️ No active session found at /auth/callback, redirecting to home');
-            navigate('/', { replace: true });
-        }
-    }, [isAuthenticated, loading, user, loginWithOAuth, navigate]);
-
-    return <CallbackLoader />;
 };
 
 // Protected Route Component
 const ProtectedRoute = ({ children }) => {
     const { isAuthenticated, loading } = useAuth();
 
-    if (loading) {
-        return (
-            <div className="min-h-screen bg-gray-50 flex items-center justify-center">
-                <div className="text-center">
-                    <div className="animate-spin rounded-full h-12 w-12 border-b-2 border-green-600 mx-auto mb-4"></div>
-                    <p className="text-gray-600">Loading...</p>
-                </div>
-            </div>
-        );
-    }
+    if (loading) return <LoadingScreen message="Loading..." />;
 
     return isAuthenticated ? children : <Navigate to="/" replace />;
 };
@@ -62,55 +31,50 @@ const ProtectedRoute = ({ children }) => {
 const RootHandler = () => {
     const { isAuthenticated, loading } = useAuth();
 
-    if (loading) return <CallbackLoader />;
+    if (loading) return <LoadingScreen message="Processing authentication..." />;
     if (isAuthenticated) return <Navigate to="/dashboard" replace />;
     return <LandingPage />;
 };
 
 const App = () => {
     return (
-        <div className="App">
-            <Routes>
-                {/* Landing Page — redirects to /dashboard if session cookie is active */}
-                <Route path="/" element={<RootHandler />} />
+        <Routes>
+            {/* Landing Page — redirects to /dashboard if session cookie is active */}
+            <Route path="/" element={<RootHandler />} />
 
-                {/* OAuth Callback Handler */}
-                <Route path="/auth/callback" element={<OAuthCallbackHandler />} />
+            {/* Protected Dashboard Route */}
+            <Route
+                path="/dashboard"
+                element={
+                    <ProtectedRoute>
+                        <Dashboard />
+                    </ProtectedRoute>
+                }
+            />
 
-                {/* Protected Dashboard Route */}
-                <Route
-                    path="/dashboard"
-                    element={
-                        <ProtectedRoute>
-                            <Dashboard />
-                        </ProtectedRoute>
-                    }
-                />
+            {/* New Trip Wizard - Protected */}
+            <Route
+                path="/trips/new"
+                element={
+                    <ProtectedRoute>
+                        <NewTripWizard />
+                    </ProtectedRoute>
+                }
+            />
 
-                {/* New Trip Wizard - Protected */}
-                <Route
-                    path="/trips/new"
-                    element={
-                        <ProtectedRoute>
-                            <NewTripWizard />
-                        </ProtectedRoute>
-                    }
-                />
+            {/* Trip Details - Protected */}
+            <Route
+                path="/trips/:tripId"
+                element={
+                    <ProtectedRoute>
+                        <TripDetailsView />
+                    </ProtectedRoute>
+                }
+            />
 
-                {/* Trip Details - Protected */}
-                <Route
-                    path="/trips/:tripId"
-                    element={
-                        <ProtectedRoute>
-                            <TripDetailsView />
-                        </ProtectedRoute>
-                    }
-                />
-
-                {/* Catch all - redirect to landing page */}
-                <Route path="*" element={<Navigate to="/" replace />} />
-            </Routes>
-        </div>
+            {/* Catch all - redirect to landing page */}
+            <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
     );
 };
 

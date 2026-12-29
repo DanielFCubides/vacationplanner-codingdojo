@@ -210,55 +210,6 @@ class TestFindById:
 
 
 # ---------------------------------------------------------------------------
-# find_by_owner
-# ---------------------------------------------------------------------------
-
-class TestFindByOwner:
-
-    def test_returns_trip_belonging_to_owner(self):
-        session = make_session()
-        model = make_trip_model(trip_id=1, owner_id="user-1")
-        session.execute = AsyncMock(return_value=scalar_result(model))
-
-        result = asyncio.run(PostgresTripRepository(session).find_by_owner(1, "user-1"))
-
-        assert result is not None
-        assert result.owner_id == "user-1"
-
-    def test_returns_none_when_trip_not_found(self):
-        session = make_session()
-        session.execute = AsyncMock(return_value=scalar_result(None))
-
-        result = asyncio.run(PostgresTripRepository(session).find_by_owner(1, "user-1"))
-
-        assert result is None
-
-
-# ---------------------------------------------------------------------------
-# find_all_by_owner
-# ---------------------------------------------------------------------------
-
-class TestFindAllByOwner:
-
-    def test_returns_all_trips_for_owner(self):
-        session = make_session()
-        models = [make_trip_model(trip_id=1), make_trip_model(trip_id=2)]
-        session.execute = AsyncMock(return_value=scalars_result(models))
-
-        result = asyncio.run(PostgresTripRepository(session).find_all_by_owner("user-1"))
-
-        assert len(result) == 2
-
-    def test_returns_empty_list_when_no_trips(self):
-        session = make_session()
-        session.execute = AsyncMock(return_value=scalars_result([]))
-
-        result = asyncio.run(PostgresTripRepository(session).find_all_by_owner("user-1"))
-
-        assert result == []
-
-
-# ---------------------------------------------------------------------------
 # delete
 # ---------------------------------------------------------------------------
 

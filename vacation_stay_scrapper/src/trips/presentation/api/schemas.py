@@ -4,9 +4,9 @@ Trip API Schemas
 Pydantic models for FastAPI request/response validation.
 Matches frontend Models.ts interfaces exactly.
 """
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 from datetime import date, datetime
-from typing import List, Optional, Literal
+from typing import Annotated, List, Optional, Literal
 
 TripStatusType = Literal["planning", "confirmed", "in_progress", "completed", "cancelled"]
 
@@ -18,8 +18,13 @@ TripStatusType = Literal["planning", "confirmed", "in_progress", "completed", "c
 class TravelerCreateRequest(BaseModel):
     """Request schema for creating a traveler"""
     name: str = Field(..., min_length=1)
-    email: str = Field(..., pattern=r'^[^@]+@[^@]+\.[^@]+$', examples=["user@example.com"])
-    role: Literal["owner", "editor", "viewer"] = "viewer"
+    # Trimmed before the format check, which allows no spaces. Matches the
+    # frontend's EMAIL_PATTERN.
+    email: Annotated[str, StringConstraints(
+        strip_whitespace=True, pattern=r'^[^@\s]+@[^@\s]+\.[^@\s]+$'
+    )] = Field(..., examples=["user@example.com"])
+    # What the Traveler may do with the Trip; "owner" cannot be assigned.
+    role: Literal["editor", "viewer"] = "viewer"
     avatar: Optional[str] = None
     
     class Config:
@@ -49,6 +54,22 @@ class FlightCreateRequest(BaseModel):
         populate_by_name = True
 
 
+class FlightUpdateRequest(BaseModel):
+    """Request schema for updating a single flight (all fields optional)"""
+    airline: Optional[str] = Field(None, min_length=1)
+    flight_number: Optional[str] = Field(None, min_length=1, alias="flightNumber")
+    departure: Optional[FlightLocationRequest] = None
+    arrival: Optional[FlightLocationRequest] = None
+    duration: Optional[str] = Field(None, min_length=1)
+    stops: Optional[int] = Field(None, ge=0)
+    price: Optional[float] = Field(None, ge=0)
+    cabin_class: Optional[str] = Field(None, alias="cabinClass")
+    status: Optional[Literal["confirmed", "pending", "cancelled"]] = None
+
+    class Config:
+        populate_by_name = True
+
+
 class AccommodationCreateRequest(BaseModel):
     """Request schema for creating an accommodation"""
     name: str = Field(..., min_length=1)
@@ -58,7 +79,7 @@ class AccommodationCreateRequest(BaseModel):
     check_out: date = Field(..., alias="checkOut")
     price_per_night: float = Field(..., gt=0, alias="pricePerNight")
     total_price: float = Field(..., gt=0, alias="totalPrice")
-    rating: float = Field(..., ge=0, le=5)
+    rating: Optional[float] = Field(None, ge=0, le=5)
     amenities: List[str] = Field(default_factory=list)
     status: Literal["confirmed", "pending", "cancelled"] = "pending"
     
@@ -87,6 +108,12 @@ class BudgetRequest(BaseModel):
     """Request schema for budget"""
     total: float = Field(..., ge=0)
     spent: float = Field(0, ge=0)
+    categories: List[BudgetCategoryRequest] = Field(default_factory=list)
+
+
+class BudgetUpdateRequest(BaseModel):
+    """Request schema for editing a trip's budget (Spent is always derived)"""
+    total: float = Field(..., ge=0)
     categories: List[BudgetCategoryRequest] = Field(default_factory=list)
 
 
@@ -157,7 +184,7 @@ class AccommodationResponse(BaseModel):
     check_out: date = Field(alias="checkOut")
     price_per_night: float = Field(alias="pricePerNight")
     total_price: float = Field(alias="totalPrice")
-    rating: float
+    rating: Optional[float] = None
     amenities: List[str]
     status: Literal["confirmed", "pending", "cancelled"]
     
@@ -176,9 +203,17 @@ class ActivityResponse(BaseModel):
     description: str
 
 
+class TripOwnerResponse(BaseModel):
+    """How the Trip owner is shown; either may be unknown on older trips"""
+    name: Optional[str] = None
+    email: Optional[str] = None
+
+
 class TripResponse(BaseModel):
     """Trip response matching frontend Trip interface exactly"""
     id: str
+    access: Literal["owner", "editor", "viewer"]  # the caller's role
+    owner: TripOwnerResponse
     name: str
     destination: str
     start_date: date = Field(alias="startDate")
@@ -244,8 +279,9 @@ class TripUpdateRequest(BaseModel):
     end_date: Optional[date] = Field(None, alias="endDate")
     status: Optional[TripStatusType] = None
 
-    # Nested objects for update (optional)
-    travelers: Optional[List[TravelerCreateRequest]] = None
+    # Nested objects for update (optional). Travelers aren't among them: the
+    # Team decides who can open a Trip, so it changes only through the
+    # Traveler routes.
     flights: Optional[List[FlightCreateRequest]] = None
     accommodations: Optional[List[AccommodationCreateRequest]] = None
     activities: Optional[List[ActivityCreateRequest]] = None
@@ -253,6 +289,16 @@ class TripUpdateRequest(BaseModel):
 
     class Config:
         populate_by_name = True
+
+    @model_validator(mode="before")
+    @classmethod
+    def refuse_travelers(cls, data):
+        """Fail loudly rather than silently ignoring a Team change."""
+        if isinstance(data, dict) and "travelers" in data:
+            raise ValueError(
+                "Travelers can't be changed through a Trip update; use the Traveler routes"
+            )
+        return data
 
 
 class UpdateTripStatusRequest(BaseModel):

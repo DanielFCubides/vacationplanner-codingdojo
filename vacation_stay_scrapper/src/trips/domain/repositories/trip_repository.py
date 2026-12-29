@@ -31,12 +31,15 @@ class ITripRepository(ABC):
         pass
     
     @abstractmethod
-    async def find_by_id(self, trip_id: int) -> Optional[Trip]:
+    async def find_by_id(self, trip_id: int, for_update: bool = False) -> Optional[Trip]:
         """
         Find trip by ID
         
         Args:
             trip_id: Trip identifier
+            for_update: Lock the trip until the current unit of work ends, so
+                no one else can change it in between. Required before a change,
+                because save() replaces the whole trip.
             
         Returns:
             Trip if found, None otherwise
@@ -44,32 +47,39 @@ class ITripRepository(ABC):
         pass
     
     @abstractmethod
-    async def find_by_owner(self, trip_id: int, owner_id: str) -> Optional[Trip]:
+    async def find_all_accessible(
+        self, user_id: str, verified_email: Optional[str]
+    ) -> List[Trip]:
         """
-        Find a trip by ID scoped to a specific owner.
+        Get the trips a user owns or is a Traveler on.
+
+        This only narrows the candidates: callers still apply
+        Trip.role_of to decide who may see each one.
 
         Args:
-            trip_id: Trip identifier
-            owner_id: Owner user ID
+            user_id: The user's ID, matched against trip owners
+            verified_email: Matched against Traveler emails, ignoring case and
+                surrounding spaces; None matches no Traveler
 
         Returns:
-            Trip if found and owned by the given user, None otherwise
+            Candidate trips
         """
         pass
 
     @abstractmethod
-    async def find_all_by_owner(self, owner_id: str) -> List[Trip]:
+    async def update_owner_profile(
+        self, owner_id: str, name: Optional[str], email: Optional[str]
+    ) -> None:
         """
-        Get all trips belonging to a specific owner.
+        Store how an owner is shown on all of their trips.
 
         Args:
             owner_id: Owner user ID
-
-        Returns:
-            List of trips owned by the user
+            name: New name; None keeps what is stored
+            email: New email; None keeps what is stored
         """
         pass
-    
+
     @abstractmethod
     async def delete(self, trip_id: int) -> bool:
         """

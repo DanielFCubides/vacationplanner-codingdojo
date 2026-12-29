@@ -132,6 +132,7 @@ dmypy.json
 
 # vscode
 .vscode/
+.DS_Store
 # npm
 node_modules/
 
@@ -139,3 +140,10 @@ node_modules/
 # Keys
 *.pem
 .vscode
+
+# skills
+.opencode
+.skills
+
+# Local development secrets (never commit)
+/secrets/
