@@ -114,12 +114,12 @@ def _configure_sdk(service_name: str, endpoint: str, app: object | None) -> None
     Heavy OTel imports are performed here (lazily) so the fallback path never
     depends on the SDK being installed.
     """
-    from opentelemetry import _logs, metrics, trace
-    from opentelemetry.exporter.otlp.proto.http._log_exporter import OTLPLogExporter
+    from opentelemetry import logs as otel_logs, metrics, trace
+    from opentelemetry.exporter.otlp.proto.http.log_exporter import OTLPLogExporter
     from opentelemetry.exporter.otlp.proto.http.metric_exporter import OTLPMetricExporter
     from opentelemetry.exporter.otlp.proto.http.trace_exporter import OTLPSpanExporter
-    from opentelemetry.sdk._logs import LoggerProvider
-    from opentelemetry.sdk._logs.export import BatchLogRecordProcessor
+    from opentelemetry.sdk.logs import LoggerProvider
+    from opentelemetry.sdk.logs.export import BatchLogRecordProcessor
     from opentelemetry.sdk.metrics import MeterProvider
     from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
     from opentelemetry.sdk.resources import Resource
@@ -138,11 +138,12 @@ def _configure_sdk(service_name: str, endpoint: str, app: object | None) -> None
     meter_provider = MeterProvider(resource=resource, metric_readers=[metric_reader])
     metrics.set_meter_provider(meter_provider)
 
-    # Logs — attach an OTLP handler to the root logger; the stdout handler
-    # configured in log_config stays in place.
+    # Logs — LoggingInstrumentor (below) attaches the OTLP handler to the root
+    # logger; adding one here would export every record twice. The stdout
+    # handler configured in log_config stays in place.
     logger_provider = LoggerProvider(resource=resource)
     logger_provider.add_log_record_processor(BatchLogRecordProcessor(OTLPLogExporter(endpoint=f"{endpoint}/v1/logs")))
-    _logs.set_logger_provider(logger_provider)
+    otel_logs.set_logger_provider(logger_provider)
 
     # Auto-instrumentation. httpx injects W3C traceparent on outbound proxy
     # calls (cross-service tracing); logging stamps trace_id/span_id into logs.
