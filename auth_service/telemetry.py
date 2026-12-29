@@ -138,8 +138,9 @@ def _configure_sdk(service_name: str, endpoint: str, app: object | None) -> None
     meter_provider = MeterProvider(resource=resource, metric_readers=[metric_reader])
     metrics.set_meter_provider(meter_provider)
 
-    # Logs — attach an OTLP handler to the root logger; the stdout handler
-    # configured in log_config stays in place.
+    # Logs — LoggingInstrumentor (below) attaches the OTLP handler to the root
+    # logger; adding one here would export every record twice. The stdout
+    # handler configured in log_config stays in place.
     logger_provider = LoggerProvider(resource=resource)
     logger_provider.add_log_record_processor(BatchLogRecordProcessor(OTLPLogExporter(endpoint=f"{endpoint}/v1/logs")))
     otel_logs.set_logger_provider(logger_provider)
